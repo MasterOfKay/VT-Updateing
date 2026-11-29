@@ -1,3 +1,4 @@
+import queue as pyqueue
 import re
 import uuid
 from pathlib import Path
@@ -13,6 +14,7 @@ from .queue_manager import job_queue
 
 TEMPLATE_DIR = Path(__file__).resolve().parent / "templates"
 STATIC_DIR = Path(__file__).resolve().parent / "static"
+STREAM_KEEPALIVE = 15  # seconds without output before the Console's log stream says it's still there
 
 
 def create_app(ui_port=None, host=None):
@@ -288,8 +290,14 @@ def create_app(ui_port=None, host=None):
         def gen():
             sub = job.subscribe()
             try:
+                yield ": connected\n\n"
                 while True:
-                    line = sub.get()
+                    try:
+                        line = sub.get(timeout=STREAM_KEEPALIVE)
+                    except pyqueue.Empty:
+                        # A quiet job: proxies drop a connection that stays silent too long.
+                        yield ": still here\n\n"
+                        continue
                     if line is None:
                         yield "event: end\ndata: end\n\n"
                         break
@@ -300,7 +308,10 @@ def create_app(ui_port=None, host=None):
             finally:
                 job.unsubscribe(sub)
 
-        return Response(stream_with_context(gen()), mimetype="text/event-stream")
+        # Reverse proxies (nginx, Cloudflare) may buffer or compress a response, which
+        # would leave the console empty for a while: these ask them to pass it straight on.
+        return Response(stream_with_context(gen()), mimetype="text/event-stream",
+                        headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"})
 
     # ---- api: availability check (experimental, see probe.py) ----
 
@@ -370,6 +381,31 @@ def create_app(ui_port=None, host=None):
             )
         except ValueError as e:
             return jsonify({"error": str(e)}), 400
+        return jsonify({"ok": True})
+
+    @app.get("/api/credentials/<service_name>")
+    def saved_credentials(service_name):
+        """The names of the saved logins and cookie files, never what's in them."""
+        return jsonify(config_io.saved_entries(service_name))
+
+    @app.delete("/api/credentials/<service_name>")
+    def delete_credential(service_name):
+        try:
+            config_io.remove_credential(service_name, request.args.get("profile") or "default")
+        except ValueError as e:
+            return jsonify({"error": str(e)}), 400
+        return jsonify({"ok": True})
+
+    @app.delete("/api/cookies/<service_name>")
+    def delete_cookie(service_name):
+        if service_name not in [s["name"] for s in services_info.list_services()]:
+            return jsonify({"error": "There's no such service."}), 404
+        try:
+            config_io.remove_cookie(service_name, request.args.get("profile") or "default")
+        except ValueError as e:
+            return jsonify({"error": str(e)}), 400
+        except OSError as e:
+            return jsonify({"error": f"The cookie file couldn't be deleted: {e.strerror}"}), 400
         return jsonify({"ok": True})
 
     @app.post("/api/cookies/<service_name>")

@@ -46,6 +46,13 @@ if [ -d "$SRC/vinetrimmer/services" ]; then
         done)
 fi
 
+# BaseService.py is part of the program, not one of your services: it comes with the image
+# (an update from the web UI is put back over it further down).
+if [ -d "$DATA/services" ] && [ -f /opt/image/BaseService.py ]; then
+    cp /opt/image/BaseService.py "$DATA/services/BaseService.py" ||
+        echo "WARNING: BaseService.py in the data folder couldn't be updated." >&2
+fi
+
 # Netflix ESN files live next to the program.
 for file in "$SRC/ESNID" "$SRC"/.esn-*; do
     if [ -f "$file" ] && [ ! -e "$DATA/esn/$(basename "$file")" ]; then

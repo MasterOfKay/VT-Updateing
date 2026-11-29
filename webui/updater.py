@@ -12,8 +12,8 @@ Version / update control (the Update tab).
   GitHub's source zip of the tag), backs up every file it's about to replace into
   backups/, and copies the new files over the old ones - never touching anything in
   PROTECTED (configs with credentials, services, devices, cookies, key vault, binaries,
-  downloads, the web UI's saved queue/settings, ...). Files a release no longer has are
-  left in place, not deleted. A restart of the web UI then loads the new code.
+  downloads, the web UI's saved queue/settings, ...), except PROGRAM_FILES. Files a
+  release no longer has are left in place, not deleted. A restart of the web UI then loads the new code.
 - In Docker the same, plus what docker_update.py adds: the release is kept in the data
   volume (so it survives a new container) and backups go there too.
 """
@@ -50,6 +50,8 @@ PROTECTED_FILES = (
     "webui/queue_state.json", "webui/webui_settings.json", "webui/poster_cache.json",
     "webui/pins.json", "webui/installed_release.json", "webui/api_settings.json",
 )
+# Part of the program although it lives in a protected folder: updates bring it.
+PROGRAM_FILES = ("vinetrimmer/services/BaseService.py",)
 DEPENDENCY_FILES = ("pyproject.toml", "poetry.lock", "uv.lock")
 
 _lock = threading.Lock()
@@ -167,6 +169,8 @@ def releases(force=False, include_prerelease=False):
 
 def _protected(rel):
     rel = rel.strip("/")
+    if rel in PROGRAM_FILES:
+        return False
     if rel in PROTECTED_FILES or rel.startswith("vinetrimmer/key_store.db"):
         return True
     if rel.startswith("vinetrimmer/cookies/") and not rel.endswith(".gitkeep"):
@@ -208,7 +212,8 @@ def write_files(archive, files, backup_path):
     backup_path.parent.mkdir(parents=True, exist_ok=True)
     changed, added = 0, []
     try:
-        with zipfile.ZipFile(backup_path, "w", zipfile.ZIP_DEFLATED) as backup:
+        # strict_timestamps: a file dated before 1980 (some copy tools do that) is saved too
+        with zipfile.ZipFile(backup_path, "w", zipfile.ZIP_DEFLATED, strict_timestamps=False) as backup:
             for name, rel in files:
                 target = PROJECT_ROOT / rel
                 data = archive.read(name)
@@ -229,7 +234,7 @@ def write_files(archive, files, backup_path):
                     changed += 1
                 else:
                     added.append(rel)
-    except OSError:
+    except Exception:
         undo(backup_path, added)
         raise
     if not changed:

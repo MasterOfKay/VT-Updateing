@@ -88,9 +88,11 @@ def _read_aria2c_progress(stream, state, lock):
     full pipe buffer and the download would hang.
     """
     buffer = ""
+    # read1 hands over what's there; read(256) would wait for several status lines to pile up.
+    read = getattr(stream, "read1", stream.read)
     try:
         while True:
-            chunk = stream.read(256)
+            chunk = read(256)
             if not chunk:
                 break
             buffer += chunk.decode("utf-8", "replace")
@@ -263,6 +265,9 @@ def aria2c(uri, out, headers=None, proxy=None, quiet=False, progress_callback=No
     # inferring progress from the file size on disk, so its output has to be
     # piped to us instead of being discarded.
     if progress_callback:
+        # On Linux aria2c holds stdout back until it's done when it isn't a terminal;
+        # on stderr the status line arrives as it's written.
+        arguments.append("--stderr=true")
         stdout_arg = subprocess.PIPE
         stderr_arg = subprocess.STDOUT
     else:

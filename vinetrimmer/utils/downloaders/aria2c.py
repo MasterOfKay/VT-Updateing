@@ -5,13 +5,15 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
+import time
 from pathlib import Path
 
 from vinetrimmer.utils.collections import as_list
 from vinetrimmer.utils.proxy_bridge import local_proxy
 
 
-def aria2c(uri, out, headers=None, proxy=None, quiet=False):
+def aria2c(uri, out, headers=None, proxy=None, quiet=False, progress_callback=None):
     """
     Downloads file(s) using Aria2(c).
 
@@ -25,6 +27,7 @@ def aria2c(uri, out, headers=None, proxy=None, quiet=False):
         headers: Headers to apply on aria2c.
         proxy: Proxy to apply on aria2c.
         quiet: If True, suppress all console output from aria2c.
+        progress_callback: Optional callback for progress updates (Rich Progress compatible).
     """
     # Import here to avoid circular import
     from vinetrimmer.config import config
@@ -63,6 +66,7 @@ def aria2c(uri, out, headers=None, proxy=None, quiet=False):
         arguments.extend(["--header", f"{header}: {value}"])
 
     segmented = isinstance(uri, list)
+    segment_count = len(uri) if segmented else 0
     segments_dir = f"{out}_segments"
 
     if segmented:
@@ -80,7 +84,12 @@ def aria2c(uri, out, headers=None, proxy=None, quiet=False):
         stdout_arg = subprocess.DEVNULL if quiet else None
         stderr_arg = subprocess.DEVNULL if quiet else None
         
-        if segmented:
+        if progress_callback:
+            _run_with_progress(
+                arguments + (["-d", segments_dir, "-i-"] if segmented else ["-d", os.path.dirname(out), uri]),
+                uri if segmented else None, segments_dir, segment_count, progress_callback
+            )
+        elif segmented:
             subprocess.run(
                 arguments + ["-d", segments_dir, "-i-"],
                 input=as_list(uri)[0],
@@ -110,3 +119,58 @@ def aria2c(uri, out, headers=None, proxy=None, quiet=False):
                 data = re.sub(b"(tfhd\x00\x02\x00\x1a\x00\x00\x00\x01\x00\x00\x00)\x02", b"\\g<1>\x01", data)
                 ofd.write(data)
         shutil.rmtree(segments_dir)
+
+    if progress_callback:
+        progress_callback(completed=100, downloaded="Downloaded")
+
+
+def _run_with_progress(arguments, input_list, segments_dir, segment_count, progress_callback):
+    """Run aria2c and pass on how far it is. `input_list` is the list of segments, for stdin."""
+    # Import here to avoid circular import
+    from vinetrimmer.utils.io import _read_aria2c_progress, _register_process, _unregister_process, format_size
+
+    progress_callback(total=100, completed=0, downloaded="Starting...")
+    proc = subprocess.Popen(
+        # on Linux the status line only arrives in time over stderr
+        [arguments[0], "--stderr=true", *arguments[1:]],
+        stdin=subprocess.PIPE if input_list is not None else None,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT
+    )
+    _register_process(proc)  # so a cancelled download stops it
+    state = {"percent": None, "speed": None, "seen": False}
+    lock = threading.Lock()
+    # Reading has to start before the list is written, or both sides can wait on a full pipe.
+    reader = threading.Thread(target=_read_aria2c_progress, args=(proc.stdout, state, lock), daemon=True)
+    reader.start()
+    try:
+        if input_list is not None:
+            proc.stdin.write(input_list.encode("utf-8"))
+            proc.stdin.close()
+        size, measured = 0, time.time()
+        while proc.poll() is None:
+            time.sleep(0.5)
+            with lock:
+                percent, speed = state["percent"], state["speed"]
+            speed = speed and f"{speed}/s"
+            if input_list is not None:
+                # aria2c's own numbers only cover the segments in flight, so go by the files.
+                try:
+                    files = [f for f in os.scandir(segments_dir) if f.name.endswith(".mp4")]
+                    now_size = sum(f.stat().st_size for f in files)
+                except OSError:  # not created yet
+                    continue
+                percent, speed = int(len(files) / segment_count * 100), None
+                if now_size > size:
+                    speed = f"{format_size((now_size - size) / (time.time() - measured), binary=True)}/s"
+                    size, measured = now_size, time.time()
+            if percent is not None:
+                progress_callback(completed=min(99, percent))
+            if speed:
+                progress_callback(downloaded=speed)
+        if proc.wait() != 0:
+            raise subprocess.CalledProcessError(proc.returncode, arguments)
+    finally:
+        reader.join(timeout=2)
+        proc.stdout.close()
+        _unregister_process(proc)

@@ -83,6 +83,7 @@ COPY Dockerfile VERSION pyproject.toml poetry.lock docker/entrypoint.sh /opt/ima
 RUN set -eu; \
     sed -i 's/\r$//' /usr/local/bin/vt-entrypoint; chmod 755 /usr/local/bin/vt-entrypoint; \
     mkdir -p vinetrimmer/config; \
+    cp vinetrimmer/services/BaseService.py /opt/image/; \
     for item in vinetrimmer.yml services devices cookies certs cache logs key_store.db; do \
         rm -rf "vinetrimmer/$item"; ln -s "/data/$item" "vinetrimmer/$item"; \
     done; \

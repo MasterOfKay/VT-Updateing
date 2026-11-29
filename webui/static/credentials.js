@@ -53,6 +53,53 @@
       .catch((e) => { el("cred-status").textContent = e.message; });
   }
 
+  /* What's saved for this service, each with its own Remove button. */
+  function loadSaved() {
+    const asked = service;
+    request(`/api/credentials/${encodeURIComponent(asked)}`)
+      .then((saved) => {
+        if (asked !== service) return;
+        el("cred-saved").replaceChildren(...saved.logins.map((profile) => savedRow(
+          profile === "default" ? "A login is saved" : `A login is saved for profile ${profile}`,
+          () => removeSaved("credentials", profile, el("cred-message")))));
+        el("cookie-saved").replaceChildren(...saved.cookies.map((profile) => savedRow(
+          `${profile}.txt is saved`, () => removeSaved("cookies", profile, el("cookie-message")))));
+      })
+      .catch(() => {});
+  }
+
+  function savedRow(text, remove) {
+    const row = document.createElement("div");
+    row.className = "saved-row";
+    const label = document.createElement("span");
+    label.textContent = text;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = "Remove";
+    button.addEventListener("click", remove);
+    row.append(label, button);
+    return row;
+  }
+
+  function removeSaved(kind, profile, msg) {
+    const name = el("cred-title").textContent;
+    const which = profile === "default" ? "" : ` (profile ${profile})`;
+    const question = kind === "credentials"
+      ? `Remove the saved login for ${name}${which}?\n\nIt's deleted from vinetrimmer.yml and can't be brought back.`
+      : `Delete the cookie file ${profile}.txt of ${name}?\n\nIt can't be brought back.`;
+    if (!confirm(question)) return;
+    const asked = service;
+    request(`/api/${kind}/${encodeURIComponent(asked)}?profile=${encodeURIComponent(profile)}`, { method: "DELETE" })
+      .then(() => {
+        loadOverview();
+        if (asked !== service) return;
+        say(msg, kind === "credentials" ? "Login removed." : "Cookie file removed.", "ok");
+        loadSaved();
+        loadStatus();
+      })
+      .catch((e) => { say(msg, e.message, "err"); });
+  }
+
   function chooseService(name) {
     service = name;
     document.querySelectorAll("#cred-list .rail-item").forEach((item) => {
@@ -67,6 +114,8 @@
     ["cred-message", "cookie-message"].forEach((id) => say(el(id), ""));
     showCookieName();
     el("cred-status").innerHTML = "";
+    ["cred-saved", "cookie-saved"].forEach((id) => el(id).replaceChildren());
+    loadSaved();
     loadStatus();
   }
 
@@ -77,6 +126,7 @@
       .then(() => {
         say(msg, "Login saved.", "ok");
         el("cred-password").value = "";
+        loadSaved();
         loadStatus();
         loadOverview();
       })
@@ -101,6 +151,7 @@
     request(`/api/cookies/${encodeURIComponent(service)}`, { method: "POST", body: form })
       .then((body) => {
         say(msg, `Saved to ${body.path}`, "ok");
+        loadSaved();
         loadStatus();
         loadOverview();
       })

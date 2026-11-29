@@ -63,7 +63,8 @@ A rebuilt image replaces an update installed from the tab, unless that update is
 the folder you built from (the `VERSION` file decides). If an update ever leaves the web UI
 unusable, delete `docker-data/update/` and run `docker compose up -d --force-recreate`.
 
-Updates don't include services. Their `.py` files are taken from the installation folder on
+Updates don't include your services, only `BaseService.py`, the part they all share; that one
+always comes with the program. The services' `.py` files are taken from the installation folder on
 every start, except the ones you uploaded on the web UI's Services tab. Other files in
 `docker-data/` are never overwritten.
 
