@@ -1893,12 +1893,19 @@ class Tracks:
             self.videos = [x for x in self.videos if int(x.bitrate) <= int(by_vbitrate * 1001)]
         if by_worst:
             self.videos = sorted(self.videos, key=lambda x: float(x.bitrate or 0.0), reverse=False)
-        if by_codec:
+        # HYBRIDPLUS is always two codecs (AV1 HDR10+ and H.265 DV), so one codec can't narrow
+        # it down: filtering by AV1 would throw the DV track away.
+        if by_codec and (by_range or "").upper() != "HYBRIDPLUS":
             wanted = self.VIDEO_CODEC_MAP.get(str(by_codec).upper(), [])
             codec_videos = [
                 x for x in self.videos
                 if any(y in (x.codec or "").lower() for y in wanted)
             ]
+            if codec_videos and (by_range or "").upper() == "HYBRID":
+                # HYBRID needs both layers; one the codec isn't offered in stays as it is.
+                for layer in ("hdr10", "dv"):
+                    if not any(getattr(x, layer) for x in codec_videos):
+                        codec_videos += [x for x in self.videos if getattr(x, layer)]
             if not codec_videos and not should_fallback:
                 raise ValueError(f"There's no {by_codec} video tracks. Aborting.")
             else:

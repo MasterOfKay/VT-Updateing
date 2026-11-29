@@ -160,7 +160,7 @@ def n_m3u8dl(uri, out, track, source, headers=None, proxy=None, quiet=False, pro
     
     # For subtitles with URL descriptor, use aria2c directly (more reliable than N_m3u8DL-RE)
     if track.descriptor == track.Descriptor.URL and track.__class__.__name__ == "TextTrack":
-        aria2c(uri, out, headers, proxy, quiet)
+        aria2c(uri, out, headers, proxy, quiet, progress_callback)
         return
     
     # For URL descriptor with list of segments, fall back to aria2c
@@ -192,7 +192,7 @@ def n_m3u8dl(uri, out, track, source, headers=None, proxy=None, quiet=False, pro
         path = parsed.path
         # If it's a direct media file (regardless of descriptor), use aria2c
         if re.search(r'\.(mp4|m4a|m4v)$', path, re.IGNORECASE):
-            aria2c(uri, out, headers, proxy, quiet)
+            aria2c(uri, out, headers, proxy, quiet, progress_callback)
             return
 
     # Special handling for ISM tracks with segment lists (e.g., Amazon)
@@ -208,12 +208,12 @@ def n_m3u8dl(uri, out, track, source, headers=None, proxy=None, quiet=False, pro
             else:
                 # If we can't extract manifest, fall back to aria2c
                 log.warning("Could not extract ISM manifest URL, falling back to aria2c...")
-                aria2c(uri, out, headers, proxy, quiet)
+                aria2c(uri, out, headers, proxy, quiet, progress_callback)
                 return
         else:
             # For non-Amazon ISM with segment lists, fall back to aria2c
             log.warning("N_m3u8DL-RE does not support segmented ISM downloads, falling back to aria2c...")
-            aria2c(uri, out, headers, proxy, quiet)
+            aria2c(uri, out, headers, proxy, quiet, progress_callback)
             return
     
     # After ISM extraction, uri should be a single manifest URL string
@@ -229,7 +229,7 @@ def n_m3u8dl(uri, out, track, source, headers=None, proxy=None, quiet=False, pro
     # For MPD with list of segments (not manifest URLs), fall back to aria2c
     if isinstance(uri, list) and track.descriptor == track.Descriptor.MPD:
         log.warning("N_m3u8DL-RE does not support segmented MPD downloads, falling back to aria2c...")
-        aria2c(uri, out, headers, proxy, quiet)
+        aria2c(uri, out, headers, proxy, quiet, progress_callback)
         return
     
     # All list cases should be handled above, so we can proceed with the extracted manifest URL
@@ -367,7 +367,8 @@ def n_m3u8dl(uri, out, track, source, headers=None, proxy=None, quiet=False, pro
                         out,
                         headers,
                         proxy,
-                        quiet
+                        quiet,
+                        progress_callback
                     )
     finally:
         # Always clean up unique temp directory after download completes

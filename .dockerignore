@@ -21,7 +21,8 @@ vinetrimmer/certs
 vinetrimmer/cache
 vinetrimmer/logs
 vinetrimmer/playback_sessions
-vinetrimmer/services
+vinetrimmer/services/*
+!vinetrimmer/services/BaseService.py
 vinetrimmer/config/services
 webui/*.json*
 webui/service_backups

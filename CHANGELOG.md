@@ -1,5 +1,16 @@
 # Changelog
 
+## V1.0.7
+
+- Credentials tab: saved logins and cookie files can be removed
+- Console: the log stream asks proxies (Nginx, Cloudflare) not to hold it back, and a quiet job no longer loses its connection
+- Progress bars work for Tubi and other services whose files N_m3u8DL-RE hands to aria2c
+- Linux and Docker: progress of single-file downloads moves while they run, not only at the end
+- Hybrid+ downloads the Dolby Vision track again: with codec AV1 (the only choice in the web UI) it was filtered out and only HDR10+ was downloaded
+- `BaseService.py`, the part all services share, is now on GitHub and comes with updates; your own service scripts still aren't touched
+- The NordVPN proxy address is correct again for the command line and the VPN switch (it's in `BaseService.py`)
+- Update tab: files dated before 1980 no longer make an update fail
+
 ## V1.0.6.1
 
 - Docker: updates install from the Update tab and stay when the container is recreated; a rebuild is only needed for releases with new Python packages or tools. Needs one `docker compose up -d --build` first

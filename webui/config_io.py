@@ -2,9 +2,11 @@
 Configuration I/O for the web UI.
 """
 import functools
+import re
 import threading
 from pathlib import Path
 
+import yaml
 from ruamel.yaml import YAML
 from ruamel.yaml.comments import CommentedMap
 
@@ -105,6 +107,8 @@ def set_credential(service_name, username, password, profile=None):
     if not isinstance(data.get("credentials"), dict):
         data["credentials"] = CommentedMap()
     creds = data["credentials"]
+    if not creds:
+        creds.fa.set_block_style()  # an emptied section reads `credentials: {}`
 
     value = f"{username}:{password}"
     if profile and profile != "default":
@@ -117,6 +121,118 @@ def set_credential(service_name, username, password, profile=None):
         creds[service_name] = value
 
     _write_user_config(data)
+
+
+@_locked
+def saved_entries(service_name):
+    """The profiles that have a login saved, and those that have a cookie file."""
+    entry = (_read_user_config().get("credentials") or {}).get(service_name)
+    logins = [str(p) for p, value in entry.items() if value] if isinstance(entry, dict) else ["default"] if entry else []
+    cookies = set()
+    if _plain_name(service_name):
+        for folder in (COOKIES_DIR / service_name.lower(), COOKIES_DIR / service_name):
+            cookies.update(path.stem for path in folder.glob("*.txt") if path.is_file())
+    return {"logins": logins, "cookies": sorted(cookies)}
+
+
+@_locked
+def remove_credential(service_name, profile="default"):
+    """
+    Delete one saved login from vinetrimmer.yml. Only the entry's own lines are taken
+    out of the text, so comments and everything else stay exactly as they were.
+    """
+    if not USER_CONFIG_PATH.is_file():
+        raise ValueError("There's no saved login to remove.")
+    with open(USER_CONFIG_PATH, encoding="utf-8", newline="") as fd:
+        text = fd.read()
+
+    expected = yaml.safe_load(text) or {}
+    creds = expected.get("credentials") or {}
+    entry = creds.get(service_name)
+    if isinstance(entry, dict) and profile in entry:
+        path = [service_name, profile] if len(entry) > 1 else [service_name]
+    elif entry and not isinstance(entry, dict) and profile == "default":
+        path = [service_name]
+    else:
+        raise ValueError("There's no saved login to remove.")
+    parent = creds[service_name] if len(path) == 2 else creds
+    del parent[path[-1]]
+    expected["credentials"] = creds
+
+    # A key written twice needs removing twice: the program reads the last one.
+    for _ in range(20):
+        new_text = _without_key(text, ["credentials", *path])
+        if new_text is None:
+            break
+        text = new_text
+    try:
+        result = yaml.safe_load(text) or {}
+    except yaml.YAMLError:
+        result = None
+    # Write only if the file now says exactly what it said before, minus this login.
+    if result != expected:
+        raise ValueError("vinetrimmer.yml is laid out in a way that can't be changed safely from here. "
+                         "Delete the line in the file yourself.")
+    with open(USER_CONFIG_PATH, "w", encoding="utf-8", newline="") as fd:
+        fd.write(text)
+
+
+def _without_key(text, path):
+    """`text` without the lines of one entry of a block-style mapping, or None if
+    there's no such entry (anymore). An emptied `credentials` is left as {}."""
+    try:
+        node = _ryaml.load(text)
+        for key in path[:-1]:
+            node = node[key]
+        line, column = node.lc.key(path[-1])
+    except Exception:  # not there, or a layout ruamel reads differently
+        return None
+    lines = text.splitlines(keepends=True)
+
+    def indent(number):
+        return len(lines[number]) - len(lines[number].lstrip(" "))
+
+    end = line + 1
+    while end < len(lines):
+        content = lines[end].strip()
+        if content and not content.startswith("#"):
+            if indent(end) < column or (indent(end) == column and not content.startswith("-")):
+                break
+        end += 1
+    # Blank lines and comments that follow belong to what comes next.
+    while end - 1 > line and (not lines[end - 1].strip()
+                              or (lines[end - 1].lstrip().startswith("#") and indent(end - 1) <= column)):
+        end -= 1
+    del lines[line:end]
+
+    new_text = "".join(lines)
+    try:
+        credentials = (yaml.safe_load(new_text) or {}).get("credentials")
+    except yaml.YAMLError:
+        return new_text  # the caller's check refuses it
+    if credentials is None:  # the program can't read a section with nothing in it
+        new_text = re.sub(r"(?m)^(credentials[ \t]*:)", r"\1 {}", new_text, count=1)
+    return new_text
+
+
+def _plain_name(name):
+    """Whether a name from a request is just a name, not a path."""
+    return bool(name) and not name.startswith(".") and not any(c in name for c in "/\\:\0")
+
+
+@_locked
+def remove_cookie(service_name, profile="default"):
+    """Delete a profile's cookie file(s): both folders the CLI looks in."""
+    if not _plain_name(service_name) or not _plain_name(profile):
+        raise ValueError("That isn't a profile name.")
+    removed = False
+    for folder in (service_name.lower(), service_name):
+        path = COOKIES_DIR / folder / f"{profile}.txt"
+        if path.is_file():  # on Windows both spellings are the same file
+            path.unlink()
+            removed = True
+    if not removed:
+        raise ValueError("There's no cookie file to remove.")
 
 
 @_locked

@@ -1,4 +1,6 @@
-/vinetrimmer/services/
+# Service scripts are personal; only the base class they share is part of the program.
+/vinetrimmer/services/*
+!/vinetrimmer/services/BaseService.py
 /vinetrimmer/config/services/
 /vinetrimmer/devices/
 /vinetrimmer/cache/
