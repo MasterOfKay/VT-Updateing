@@ -655,8 +655,10 @@ def create_app(ui_port=None, host=None):
 
     def _temp_info():
         path = config_io.get_storage_paths()["temp_effective"]
-        count, size = cleanup.usage(path)
-        return {"path": path, "count": count, "bytes": size, "busy": job_queue.is_busy()}
+        unsafe = cleanup.unsafe_reason(path)
+        # An unsafe folder isn't counted: it can be a whole drive.
+        count, size = (0, 0) if unsafe else cleanup.usage(path)
+        return {"path": path, "count": count, "bytes": size, "busy": job_queue.is_busy(), "unsafe": unsafe}
 
     @app.get("/api/temp")
     def get_temp():
@@ -667,7 +669,10 @@ def create_app(ui_port=None, host=None):
         # Wiping temp under a running download would destroy it.
         if job_queue.is_busy():
             return jsonify({"error": "A download is running. Wait until it's done."}), 409
-        removed, failed = cleanup.wipe(_temp_info()["path"])
+        try:
+            removed, failed = cleanup.wipe(config_io.get_storage_paths()["temp_effective"])
+        except ValueError as e:
+            return jsonify({"error": str(e)}), 409
         return jsonify({**_temp_info(), "removed": len(removed), "failed": failed})
 
     # ---- api: preferences (progress display, default alang/slang/vcodec) ----

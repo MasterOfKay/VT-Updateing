@@ -18,9 +18,11 @@ import re
 import subprocess
 from pathlib import Path
 
+from vinetrimmer.utils import stepprogress
+
 
 class Hybrid:
-    def __init__(self, hdr10_track, dv_track, temp_dir, service_name=None, audio_track=None):
+    def __init__(self, hdr10_track, dv_track, temp_dir, service_name=None, audio_track=None, step=None):
         """
         Initialize hybrid processing for HDR10 and Dolby Vision tracks.
         
@@ -29,25 +31,20 @@ class Hybrid:
             dv_track: VideoTrack object with Dolby Vision content (low quality, for metadata only)
             temp_dir: Directory for temporary files
             service_name: Name of the streaming service (optional)
+            step: stepprogress.Step that shows how far the processing is (optional)
         """
         self.log = logging.getLogger("hybrid")
+        self.step = step or stepprogress.Step()
         self.hdr10_track = hdr10_track
         self.dv_track = dv_track
         self.audio_track = audio_track
         self.temp_dir = Path(temp_dir)
         self.service_name = service_name
         
-        # Detect AV1 transport and Netflix AV1 HDR10+ signaling.
+        # Detect AV1 transport.
         hdr10_codec = (hdr10_track.codec or '').lower()
-        service_key = (service_name or '').lower()
         self.is_av1 = 'av01' in hdr10_codec or 'av1' in hdr10_codec
-        self.is_netflix_av1_hdr10plus = (
-            service_key in ('netflix', 'nf')
-            and self.is_av1
-            and 'hdr10plus' in hdr10_codec
-        )
-        self.use_unstable_tools = self.is_netflix_av1_hdr10plus
-        
+
         # File names for processing
         self.rpu_file = "RPU.bin"
         self.hdr_type = "HDR10"
@@ -61,9 +58,9 @@ class Hybrid:
 
         # Resolve tool variants once per run.
         # HEVC DV extraction/edit should stay on stable dovi_tool.
-        # AV1 injection can use unstable dovi_tool when available.
+        # Only the unstable (AV1) build of dovi_tool can inject into an AV1 stream.
         self.dovi_tool_path_hevc = self._find_dovi_tool(prefer_unstable=False)
-        self.dovi_tool_path_av1 = self._find_dovi_tool(prefer_unstable=self.use_unstable_tools)
+        self.dovi_tool_path_av1 = self._find_dovi_tool_av1() if self.is_av1 else None
         self.hdr10plus_tool_path = self._find_hdr10plus_tool(
             prefer_unstable=self.is_av1,
             force_unstable=self.is_av1,
@@ -74,12 +71,7 @@ class Hybrid:
             self.log.info("Using dovi_tool binary (AV1 injection): %s", self.dovi_tool_path_av1)
         if self.hdr10plus_tool_path:
             self.log.info("Using hdr10plus_tool binary: %s", self.hdr10plus_tool_path)
-        if self.is_av1 and not self.use_unstable_tools:
-            self.log.info(
-                "AV1 detected without Netflix hdr10plus codec marker; using stable tools. codec=%s",
-                hdr10_codec,
-            )
-            
+
         # Legacy compatibility
         self.hevc_file = self.output_file
         self.hdr10plus_to_dv = False
@@ -98,23 +90,34 @@ class Hybrid:
         if not dv_track._location or not os.path.exists(dv_track._location):
             raise ValueError(f"DV track was not downloaded before injection: {dv_track.id}")
             
-        # Check if already processed
-        final_output = self.temp_dir / self.output_file
-        if final_output.exists():
-            self.log.info("✓ Hybrid track already injected")
-            return
-            
         # Start processing
         try:
             self.process()
         except Exception as e:
             self.log.error("Hybrid processing failed: %s", str(e))
+            self.cleanup()  # the extracted streams are as large as the video
             raise
             
     def process(self):
         """Main processing pipeline for hybrid tracks."""
-        # Always start with a clean RPU workspace so no previous title can leak metadata.
-        self._clear_rpu_intermediates()
+        # Say so now, not after minutes of extracting.
+        if self.is_av1 and not self.dovi_tool_path_av1:
+            raise EnvironmentError(
+                "Hybrid+ needs dovi_tool-unstable (the AV1 build of dovi_tool), which isn't installed. "
+                "Put it into binaries (linux-binaries on Linux); in Docker, rebuild the image: "
+                "docker compose up -d --build"
+            )
+
+        # The working files have the same names for every title, so nothing an earlier
+        # run left behind may be used: it can belong to another video.
+        self.cleanup()
+        (self.temp_dir / self.output_file).unlink(missing_ok=True)
+
+        # How much each step reads and writes, which the progress bar is divided by.
+        self._base_size = os.path.getsize(self.hdr10_track._location)
+        self._dv_size = os.path.getsize(self.dv_track._location)
+        self._crop_weight = 0 if self.is_av1 else self._base_size // 4  # level_5
+        self.step.plan(self._base_size * (2 + 2) + self._dv_size * (2 + 1) + self._crop_weight)
 
         # Extract streams from downloaded tracks
         if self.is_av1:
@@ -158,10 +161,6 @@ class Hybrid:
             output = self.temp_dir / f"{stream_type}.hevc"
             codec_args = ["-f", "hevc", "-c:v", "copy"]
         
-        if output.exists():
-            self.log.info("%s stream already extracted", stream_type)
-            return
-            
         self.log.info("Extracting %s stream...", stream_type)
         
         # Find ffmpeg executable
@@ -169,8 +168,9 @@ class Hybrid:
         if not ffmpeg:
             raise EnvironmentError("ffmpeg not found. Please install ffmpeg for hybrid mode.")
         
+        work = 2 * os.path.getsize(input_path)
         try:
-            subprocess.run(
+            stepprogress.run(
                 [
                     ffmpeg,
                     "-nostdin",
@@ -180,6 +180,8 @@ class Hybrid:
                     "-y",
                     str(output)
                 ],
+                work,
+                self.step.part(work, f"Extracting the {'Dolby Vision' if stream_type == 'DV' else stream_type} stream"),
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 check=True
@@ -217,8 +219,10 @@ class Hybrid:
         ])
         
         try:
-            subprocess.run(
+            stepprogress.run(
                 cmd,
+                self._dv_size,
+                self.step.part(self._dv_size, "Reading the Dolby Vision metadata"),
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 check=True
@@ -398,7 +402,10 @@ class Hybrid:
         sample_count = 10
         random_times = sorted(random.uniform(0, max(duration, 0.1)) for _ in range(sample_count))
 
-        for timestamp in random_times:
+        report = self.step.part(self._crop_weight, "Checking the black bars")
+        for number, timestamp in enumerate(random_times):
+            if report:
+                report(number / sample_count)
             crop_result = subprocess.run(
                 [
                     ffmpeg,
@@ -503,10 +510,6 @@ class Hybrid:
         """Inject Dolby Vision RPU metadata into HDR10 stream."""
         output = self.temp_dir / self.output_file
         
-        if output.exists():
-            self.log.info("RPU already injected")
-            return
-            
         self.log.info("Injecting Dolby Vision metadata into %s stream...", self.hdr_type)
         
         dovi_tool = self._get_dovi_tool_hevc()
@@ -514,7 +517,8 @@ class Hybrid:
             raise EnvironmentError("dovi_tool not found")
         
         try:
-            subprocess.run(
+            work = 2 * (self.temp_dir / "HDR10.hevc").stat().st_size
+            stepprogress.run(
                 [
                     dovi_tool,
                     "inject-rpu",
@@ -522,6 +526,8 @@ class Hybrid:
                     "--rpu-in", str(self.temp_dir / self.rpu_file),
                     "-o", str(output)
                 ],
+                work,
+                self.step.part(2 * self._base_size, "Injecting Dolby Vision"),
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 check=True
@@ -536,14 +542,8 @@ class Hybrid:
         """Inject Dolby Vision RPU metadata into AV1 stream (HYBRIDPLUS mode)."""
         output = self.temp_dir / self.output_file
         
-        if output.exists():
-            self.log.info("RPU already injected into AV1 stream")
-            return
-            
         self.log.info("Injecting Dolby Vision metadata into AV1 HDR10+ stream...")
-        self.log.warning("Note: AV1 DV injection is experimental and requires dovi_tool 2.1+")
-        self.log.warning("As of late 2024, dovi_tool may not fully support AV1 DV injection yet")
-        
+
         dovi_tool = self._get_dovi_tool_av1()
         if not dovi_tool:
             raise EnvironmentError("dovi_tool not found")
@@ -553,7 +553,8 @@ class Hybrid:
             
             # Try to inject RPU into AV1 stream using IVF format
             # Use mode 2 (FEL to MEL conversion) which is typical for hybrid workflows
-            subprocess.run(
+            work = 2 * av1_input.stat().st_size
+            stepprogress.run(
                 [
                     dovi_tool,
                     "-m", "2",
@@ -562,6 +563,8 @@ class Hybrid:
                     "--rpu-in", str(self.temp_dir / self.rpu_file),
                     "-o", str(output)
                 ],
+                work,
+                self.step.part(2 * self._base_size, "Injecting Dolby Vision"),
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 check=True
@@ -573,20 +576,7 @@ class Hybrid:
             
             # Provide detailed error information
             self.log.error("Failed injecting RPU into AV1: %s", error_msg)
-            
-            if "not supported" in error_msg.lower() or "invalid" in error_msg.lower():
-                self.log.error("="*60)
-                self.log.error("AV1 DOLBY VISION INJECTION NOT SUPPORTED")
-                self.log.error("="*60)
-                self.log.error("The current version of dovi_tool does not support AV1 DV injection.")
-                self.log.error("AV1 DV support is still experimental/in development.")
-                self.log.error("")
-                self.log.error("Options:")
-                self.log.error("1. Use regular HYBRID mode with H.265 HDR10 + H.265 DV instead")
-                self.log.error("2. Wait for dovi_tool to add full AV1 DV support")
-                self.log.error("3. Download the latest dovi_tool: https://github.com/quietvoid/dovi_tool/releases")
-                self.log.error("="*60)
-            
+
             raise
             
     def cleanup(self):
@@ -608,11 +598,6 @@ class Hybrid:
             filepath = self.temp_dir / filename
             filepath.unlink(missing_ok=True)
 
-    def _clear_rpu_intermediates(self):
-        """Remove all RPU intermediates so each run uses current-title metadata only."""
-        for filename in ["RPU.bin", "RPU_UNT.bin", "RPU_L5.bin", "RPU_L6.bin", "L5.json", "L6.json"]:
-            (self.temp_dir / filename).unlink(missing_ok=True)
-            
     def _find_ffmpeg(self):
         """Find ffmpeg executable."""
         import shutil
@@ -638,13 +623,19 @@ class Hybrid:
         return self.dovi_tool_path_hevc or self._find_dovi_tool(prefer_unstable=False)
 
     def _get_dovi_tool_av1(self):
-        """Get dovi_tool for AV1 injection. Prefer unstable build when HYBRIDPLUS requires it."""
-        return (
-            self.dovi_tool_path_av1
-            or self._find_dovi_tool(prefer_unstable=self.use_unstable_tools)
-            or self._get_dovi_tool_hevc()
+        """Get dovi_tool for AV1 injection: the unstable build only."""
+        return self.dovi_tool_path_av1 or self._find_dovi_tool_av1()
+
+    def _find_dovi_tool_av1(self):
+        """The unstable (AV1) build of dovi_tool, or None. The normal one can't do AV1."""
+        import shutil
+
+        names = ["dovi_tool-unstable", "dovi_tool-unstable.exe"]
+        binaries_dir = Path(__file__).parent.parent.parent / "binaries"
+        return next(filter(None, map(shutil.which, names)), None) or next(
+            (str(binaries_dir / name) for name in names if (binaries_dir / name).exists()), None
         )
-    
+
     def _find_dovi_tool(self, prefer_unstable=False):
         """Find dovi_tool executable. AV1/HYBRIDPLUS can prefer unstable build."""
         import shutil
