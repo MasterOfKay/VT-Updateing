@@ -8,7 +8,9 @@
   <span>{{ opt.help[:1]|upper }}{{ opt.help[1:] }} <code class="opt-flag">{{ opt.flag }}</code></span>
   <select name="{{ opt.key }}" id="opt_{{ opt.key }}">
     <option value="">(default{% if opt.default %}: {{ opt.default }}{% endif %})</option>
-    {% for c in opt.choices if c != opt.default %}
+    {#- The default is listed too: vinetrimmer.yml's arguments can change what an empty
+        field means (vcodec: av1), so "h264" has to be choosable as such. #}
+    {% for c in opt.choices %}
     <option value="{{ c }}"{% if opt.value and c|lower == opt.value|lower %} selected{% endif %}>{{ c }}</option>
     {% endfor %}
   </select>

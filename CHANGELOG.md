@@ -1,5 +1,17 @@
 # Changelog
 
+## V1.0.7.2
+
+- Netflix 4K: the availability check, its PlayReady choice and the External API always add `-drm playready`. The Netflix script now uses Widevine by default, so before, a 4K download quietly stayed on Widevine
+- Download page: the check's choices change the command right away. "H.265" sets `-v h265`, "H.264 only" sets `-v h264`, and Netflix's max quality sets `-drm`. A check result without the codec or range in the command (AV1 left over from Netflix, say) switches to what the title has
+- `-v h264` and `-r sdr` can be chosen as such. Before, picking them left the field empty, so a different default in `vinetrimmer.yml` (such as `vcodec: av1`) still won
+- Availability check (experimental): all options, the service's own too, are on one "Download settings" panel with tabs. Each tab shows how many of its options are set, and on/off options are switches
+- Availability check: when it fails, "Show error log" shows the whole output and "Download log" saves it as a text file to send to someone who helps you
+- Console: a failed download has "Show error log" (the end of the log, right under the title) and every download has "Download log". Saved logs leave out emails, passwords in proxy addresses, your user folder and anything you typed into a prompt
+- Console: the one-line CLI under the title is gone by default (can be turned back on in Settings → Web UI)
+- Console: a "Start Queue" button at the top while the queue is paused with downloads waiting
+- Console: when a download asks for something (OTP, PIN, token, y/n), the answer box shows the question and lights up. New setting in Settings → Web UI: answer box "Always shown" (as before) or "Only when a download asks for something", which saves room on phones
+
 ## V1.0.7.1
 
 - Settings → Folders: "Clean temp folder" refuses a temp folder that is or contains your downloads, the program, your personal data, your home folder or a whole drive, and its question names the folder, how many items it holds and their size

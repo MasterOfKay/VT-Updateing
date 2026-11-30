@@ -238,6 +238,8 @@ const INSTANT_SETTINGS = {
   "setting-pin-hours": "pin_check_hours",
   "setting-fetch-air": "fetch_air_dates",
   "setting-console-view": "console_view",
+  "setting-console-last-line": "console_last_line",
+  "setting-console-input": "console_input",
   "setting-experimental-check": "experimental_check",
   "setting-fetch-posters": "fetch_posters",
   "setting-warn-busy": "warn_check_busy",
@@ -251,7 +253,7 @@ function initInstantSettings() {
       const value = el.type === "checkbox" ? el.checked : el.value;
       saveUiSetting(key, value).then(() => {
         const msg = document.getElementById("experimental-message");
-        if (msg && id !== "setting-console-view") say(msg, "Saved.", "ok");
+        if (msg && !id.startsWith("setting-console")) say(msg, "Saved.", "ok");
       });
     });
   });
@@ -416,7 +418,8 @@ function initDownloadPage() {
   const form = document.getElementById("download-form");
   document.getElementById("service").addEventListener("change", () => {
     recallVpn();
-    onServiceChange();
+    // -drm only exists once the service's options are there.
+    onServiceChange().then(syncCheckToCommand);
   });
   initConnection();
   document.getElementById("opt_vcodec").addEventListener("change", updateRangeGating);
@@ -434,6 +437,7 @@ function initDownloadPage() {
   });
   updateRangeGating();
   schedulePreview();
+  initOptTabs();
   initAvailability();
   document.getElementById("btn-reset-form").addEventListener("click", () => {
     clearDownloadState();
@@ -472,6 +476,7 @@ function prefillDownload(params) {
   };
   if (document.getElementById("availability")) updateProbeModes();
   onServiceChange().then(() => {
+    syncCheckToCommand();
     saveDownloadState();
     if (params.get("check") === "1" && document.getElementById("availability")) {
       startProbe();
@@ -628,6 +633,7 @@ function schedulePreview() {
 }
 
 function updatePreview() {
+  updateOptCounts();
   const data = collectFormData();
   if (!data.service) {
     document.getElementById("command-preview").textContent = "python -m vinetrimmer.vinetrimmer dl … (select a service)";
@@ -670,7 +676,69 @@ function updateRangeGating() {
 
 function syncServiceOptionsWrap() {
   const wrap = document.getElementById("service-options-wrap");
-  if (wrap) wrap.hidden = document.getElementById("service-options").hidden;
+  if (!wrap) return;
+  wrap.hidden = document.getElementById("service-options").hidden;
+  const name = wrap.querySelector(".opts-service-name");
+  if (name) {
+    const select = document.getElementById("service");
+    const label = select.value ? select.options[select.selectedIndex].text.replace(/\s*\(.*\)\s*$/, "") : "Service";
+    name.textContent = `${label} options`;
+    // Its tab went away (another service): back to the first one.
+    if (wrap.hidden && wrap.getAttribute("aria-selected") === "true") selectOptTab("video");
+  }
+}
+
+/* ---------------- Download settings tabs (availability check on) ---------------- */
+
+const OPT_TAB_KEY = "vt-opts-tab";
+
+function selectOptTab(id, focus) {
+  const tabs = [...document.querySelectorAll("#opts [data-opt-tab]")];
+  const tab = tabs.find((t) => t.dataset.optTab === id && !t.hidden) || tabs[0];
+  tabs.forEach((t) => {
+    const on = t === tab;
+    t.setAttribute("aria-selected", on ? "true" : "false");
+    t.tabIndex = on ? 0 : -1;
+  });
+  document.querySelectorAll("#opts [data-opt-panel]").forEach((p) => {
+    p.hidden = p.dataset.optPanel !== tab.dataset.optTab;
+  });
+  if (focus) tab.focus();
+  try { sessionStorage.setItem(OPT_TAB_KEY, tab.dataset.optTab); } catch (e) { /* private mode */ }
+}
+
+function initOptTabs() {
+  const bar = document.querySelector("#opts .opts-tabs");
+  if (!bar) return;
+  bar.addEventListener("click", (e) => {
+    const tab = e.target.closest("[data-opt-tab]");
+    if (tab) selectOptTab(tab.dataset.optTab);
+  });
+  // Arrow keys move between tabs, as in any tab list.
+  bar.addEventListener("keydown", (e) => {
+    const moves = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
+    if (!(e.key in moves) && e.key !== "Home" && e.key !== "End") return;
+    const tabs = [...bar.querySelectorAll("[data-opt-tab]")].filter((t) => !t.hidden);
+    const at = tabs.indexOf(document.activeElement);
+    const next = e.key === "Home" ? 0 : e.key === "End" ? tabs.length - 1
+      : (at + moves[e.key] + tabs.length) % tabs.length;
+    e.preventDefault();
+    selectOptTab(tabs[next].dataset.optTab, true);
+  });
+  let saved = null;
+  try { saved = sessionStorage.getItem(OPT_TAB_KEY); } catch (e) { /* private mode */ }
+  if (saved) selectOptTab(saved);
+}
+
+// How many options each tab has set, so what's in the command can be found again.
+function updateOptCounts() {
+  document.querySelectorAll("#opts [data-count-for]").forEach((badge) => {
+    const panel = document.getElementById(`opts-panel-${badge.dataset.countFor}`);
+    const set = panel ? [...panel.querySelectorAll("input[name], select[name]")]
+      .filter((el) => (el.type === "checkbox" ? el.checked : el.value !== "")).length : 0;
+    badge.textContent = set ? String(set) : "";
+    badge.closest("[data-opt-tab]").title = set ? `${set} set` : "";
+  });
 }
 
 function onServiceChange() {
@@ -793,7 +861,7 @@ function renderServiceOption(opt) {
           .map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`)
       )
       .join("");
-    wrap.innerHTML = `<span>${label}</span><select name="${fieldName}">${options}</select>`;
+    wrap.innerHTML = `<span>${label}</span><select name="${fieldName}" data-default="${escapeHtml(opt.default || "")}">${options}</select>`;
   } else {
     wrap.innerHTML = `<span>${label}</span><input type="text" name="${fieldName}">`;
   }
@@ -885,12 +953,36 @@ function initAvailability() {
   document.getElementById("btn-check-cancel").addEventListener("click", () => {
     if (probeId) fetch(`/api/probe/${probeId}/cancel`, { method: "POST" });
   });
+  document.getElementById("probe-steps").addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-probe-log]");
+    if (!btn) return;
+    const pre = document.querySelector("#probe-steps .check-log");
+    if (!pre.hidden) {
+      pre.hidden = true;
+      btn.textContent = "Show error log";
+      return;
+    }
+    fetch(`/api/probe/${encodeURIComponent(btn.dataset.probeLog)}/log`)
+      .then(async (r) => {
+        if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "The log isn't available.");
+        return r.text();
+      })
+      .then((text) => { pre.textContent = text; })
+      .catch((err) => { pre.textContent = err.message; })
+      .finally(() => {
+        pre.hidden = false;
+        btn.textContent = "Hide error log";
+      });
+  });
   document.getElementById("service").addEventListener("change", updateProbeModes);
   document.getElementById("btn-combos-all").addEventListener("click", () => {
     // Everything: every manifest, at 4K - a 4K manifest also lists 1080p.
     document.querySelectorAll("#netflix-check [data-combo]").forEach((cb) => (cb.checked = true));
     document.getElementById("check-quality").value = "2160";
+    syncCheckToCommand();
   });
+  document.getElementById("probe-mode").addEventListener("change", syncCheckToCommand);
+  document.getElementById("check-quality").addEventListener("change", syncCheckToCommand);
   document.getElementById("btn-combos-none").addEventListener("click", () => {
     document.querySelectorAll("#netflix-check [data-combo]").forEach((cb) => (cb.checked = false));
   });
@@ -1002,6 +1094,16 @@ function renderProbe(p) {
   document.getElementById("probe-steps").insertAdjacentHTML("beforeend", failed.length && !running
     ? `<ul class="probe-reasons">${failed.map((s) => `<li><strong>${escapeHtml(s.label)}:</strong> ${escapeHtml(s.message)}</li>`).join("")}</ul>`
     : "");
+  // The whole output behind those reasons: to read here, or to send to someone who helps.
+  if (!running && p.steps.length && (failed.length || p.status === "failed")) {
+    document.getElementById("probe-steps").insertAdjacentHTML("beforeend", `
+      <div class="check-log-actions">
+        <button type="button" class="chip" data-probe-log="${escapeHtml(p.id)}">Show error log</button>
+        <a class="chip button-link" href="/api/probe/${encodeURIComponent(p.id)}/log?download=1" download
+          title="Save the whole log as a text file, to send to someone who helps you. Emails, passwords and your user folder are taken out.">Download log</a>
+      </div>
+      <pre class="check-log" hidden></pre>`);
+  }
   const msg = document.getElementById("probe-message");
   if (p.status === "failed") msg.textContent = p.error || "The check failed.";
   else if (p.status === "cancelled") msg.textContent = "Check cancelled.";
@@ -1086,8 +1188,30 @@ function initialSelection(res) {
   const rEl = document.getElementById("opt_range_");
   sel.vcodec = vEl && vEl.value ? vEl.value : null;
   sel.range = rEl && rEl.value ? rEl.value : null;
-  if (res.quality) sel.drm = res.quality === "1080" ? "widevine" : "";
+  // Outside Netflix (where a codec may just not have been checked) a codec or range
+  // the title doesn't have mustn't stay in the command: AV1 left over from a Netflix
+  // download, say, on a title that only has H.265.
+  if (!res.checked && Object.keys(res.matrix || {}).length) {
+    const codecName = (vc) => Object.keys(CODEC_ARG).find((k) => CODEC_ARG[k] === vc);
+    if (!sel.vcodec || !res.matrix[codecName(sel.vcodec)]) {
+      const best = Object.keys(CODEC_ARG).filter((k) => res.matrix[k]).sort((a, b) =>
+        ["H.265", "AV1", "VP9", "H.264"].indexOf(a) - ["H.265", "AV1", "VP9", "H.264"].indexOf(b))[0];
+      sel.vcodec = best ? CODEC_ARG[best] : sel.vcodec;
+    }
+    if (sel.range && !rangeOffered(res.matrix[codecName(sel.vcodec)] || {}, sel.range)) sel.range = null;
+  }
+  if (res.quality) sel.drm = res.quality === "1080" ? "widevine" : "playready";
   return sel;
+}
+
+// Whether a codec's row of the matrix has what -r asks for.
+function rangeOffered(row, rg) {
+  const has = (r) => !!row[r];
+  if (rg === "sdr") return has("SDR");
+  if (rg === "hdr10") return has("HDR10") || has("HDR10+");
+  if (rg === "dv") return has("DV") || has("DV+HDR");
+  if (rg === "hybrid") return (has("HDR10") || has("HDR10+")) && (has("DV") || has("DV+HDR"));
+  return RANGE_ORDER.some((r) => RANGE_ARG[r] === rg && has(r));
 }
 
 function videoHeights(codec, ranges) {
@@ -1236,13 +1360,14 @@ function renderProbeResult() {
   let drm = "";
   if (service === "Netflix") {
     const drmEl = document.querySelector('[name="svc__drm_system"]');
-    const current = probeSel.drm !== null ? probeSel.drm : drmEl ? drmEl.value : "";
+    const current = probeSel.drm ? probeSel.drm : drmEl ? drmEl.value || drmEl.dataset.default || "" : "";
+    const drmDefault = drmEl ? drmEl.dataset.default : "";
     const ks = keysState;
     const keysLine = ks ? `<span class="keys-status keys-${ks.status}">${ks.status === "ok" ? "&#10003; " : ks.status === "running" ? "&#8987; " : "&#10007; "}${escapeHtml(ks.message)}${ks.label ? ` <small>(${escapeHtml(ks.label)})</small>` : ""}</span>` : "";
     drm = `<h4>DRM</h4>
       <div class="avail-chips">
-        <button type="button" class="chip${current !== "widevine" ? " active" : ""}" data-drm="">PlayReady (default), up to 4K</button>
-        <button type="button" class="chip${current === "widevine" ? " active" : ""}" data-drm="widevine">Widevine (-drm widevine), up to 1080p</button>
+        <button type="button" class="chip${current !== "widevine" ? " active" : ""}" data-drm="playready">PlayReady${drmDefault === "playready" ? " (default)" : ""}, up to 4K</button>
+        <button type="button" class="chip${current === "widevine" ? " active" : ""}" data-drm="widevine">Widevine${drmDefault === "widevine" ? " (default)" : ""}, up to 1080p</button>
       </div>
       ${current === "widevine"
         ? `<p class="hint ok">Widevine gets its keys from the CDM, so this always works, up to 1080p.</p>`
@@ -1412,6 +1537,31 @@ function setField(id, value) {
   if (el) el.value = value ?? "";
 }
 
+// Netflix -drm, always written out: which one the Netflix script uses by default has
+// changed before (now Widevine), and a 4K download needs PlayReady. The service's
+// choice list leaves out its default, which then stays "(default: ...)".
+function setDrm(drm) {
+  const el = document.querySelector('#download-form [name="svc__drm_system"]');
+  if (!el) return;
+  el.value = [...el.options].some((o) => o.value === drm) ? drm : "";
+}
+
+// The check's own choices decide the command too, as soon as they're made, not only
+// after a check: H.265 / H.264 picks -v, and Netflix's max quality picks -drm.
+function syncCheckToCommand() {
+  if (!document.getElementById("availability")) return;
+  const service = document.getElementById("service").value;
+  if (!service) return;
+  if (service === "Netflix") {
+    setDrm(document.getElementById("check-quality").value === "1080" ? "widevine" : "playready");
+  } else {
+    setField("opt_vcodec", document.getElementById("probe-mode").value === "h264" ? "h264" : "h265");
+    updateRangeGating();
+  }
+  schedulePreview();
+  saveDownloadStateSoon();
+}
+
 function applyProbeSelection() {
   if (!probeResult || !probeSel) return;
   saveDownloadStateSoon();
@@ -1450,10 +1600,7 @@ function applyProbeSelection() {
     if (el && el.type === "checkbox") el.checked = !!value;
   });
 
-  if (probeSel.drm !== null) {
-    const drmEl = document.querySelector('[name="svc__drm_system"]');
-    if (drmEl) drmEl.value = probeSel.drm;
-  }
+  if (probeSel.drm) setDrm(probeSel.drm);
   schedulePreview();
 }
 
@@ -1831,6 +1978,20 @@ function initConsolePage() {
     e.preventDefault();
     sendConsoleInput();
   });
+  const startBtn = document.getElementById("console-start-queue");
+  startBtn.addEventListener("click", () => {
+    startBtn.disabled = true;
+    fetch("/api/jobs/start_queue", { method: "POST" })
+      .finally(() => {
+        startBtn.disabled = false;
+        refreshJobList();
+      });
+  });
+  // "Only when asked" mode: an emptied box hides again once it loses focus.
+  document.getElementById("console-input").addEventListener("blur", () => {
+    const prompt = document.getElementById("console-input-prompt");
+    setTimeout(() => setAsking(prompt.hidden ? "" : prompt.textContent), 0);
+  });
   const initial = document.getElementById("console-output").dataset.initialJob;
   // Opened without a specific job (?job=...): show whatever is running, and keep
   // following the queue to the next running job - until the user picks one.
@@ -1867,11 +2028,38 @@ function renderJobActions(job) {
   }
   html += job.pin_id ? `<span class="pin-badge">pinned show</span>`
     : (job.current_episode || job.status === "queued") ? `<button type="button" data-job-action="pin">Pin show</button>` : "";
+  if (job.status !== "queued") {
+    const errorLog = document.getElementById("job-error-log");
+    const shown = errorLog && !errorLog.hidden && errorLog.dataset.job === job.id;
+    html += `${job.status === "failed" ? `<button type="button" data-job-action="log-show">${shown ? "Hide error log" : "Show error log"}</button>` : ""}
+      <a class="button-link" href="/api/jobs/${encodeURIComponent(job.id)}/log?download=1" download
+        title="Save the whole log as a text file, to send to someone who helps you. Emails, passwords and your user folder are taken out.">Download log</a>`;
+  }
+  box.dataset.job = job.id;
   if (box.dataset.html !== html) {  // don't rebuild (and lose a hover/click) every poll
     box.dataset.html = html;
     box.innerHTML = html;
-    box.dataset.job = job.id;
   }
+}
+
+// The end of a failed download's log, right under its title: in "Download progress"
+// view the error itself isn't visible anywhere else.
+function toggleErrorLog(jobId) {
+  const pre = document.getElementById("job-error-log");
+  if (!pre.hidden && pre.dataset.job === jobId) {
+    pre.hidden = true;
+    return Promise.resolve();
+  }
+  return fetch(`/api/jobs/${encodeURIComponent(jobId)}/log?tail=60`)
+    .then((r) => (r.ok ? r.text() : Promise.reject(new Error("The log isn't available."))))
+    .then((text) => {
+      // Only the output: the header is for the downloaded file.
+      const at = text.indexOf("\nOutput:\n");
+      pre.textContent = at >= 0 ? text.slice(at + 9) : text;
+      pre.dataset.job = jobId;
+      pre.hidden = false;
+      pre.scrollTop = pre.scrollHeight;
+    });
 }
 
 function jobAction(jobId, action) {
@@ -1889,8 +2077,12 @@ function initJobActions() {
   box.addEventListener("click", (e) => {
     const btn = e.target.closest("[data-job-action]");
     if (!btn) return;
-    btn.disabled = true;
     const action = btn.dataset.jobAction;
+    if (action === "log-show") {
+      toggleErrorLog(box.dataset.job).catch((err) => alert(err.message)).finally(() => refreshJobList());
+      return;
+    }
+    btn.disabled = true;
     if (action === "pin") {
       pinJob(box.dataset.job).then(() => refreshJobList());
       return;
@@ -1982,6 +2174,9 @@ function updateJobHeader(job) {
     poster.hidden = true;
   }
   if (job.command) document.getElementById("job-command").textContent = job.command;
+  const errorLog = document.getElementById("job-error-log");
+  if (errorLog.dataset.job !== job.id) errorLog.hidden = true;
+  if (job.status !== "running") setAsking("");
   const route = document.getElementById("job-route");
   route.hidden = !job.vpn;
   route.textContent = job.vpn ? `VPN ${countryName(job.vpn)}` : "";
@@ -2017,7 +2212,23 @@ function renderJobList(jobs) {
   }
 }
 
+// Console's Start Queue button: only there while the queue is paused (or pausing)
+// with downloads waiting - the same as the Queue tab's button.
+function refreshConsoleQueueButton() {
+  const btn = document.getElementById("console-start-queue");
+  if (!btn) return;
+  fetch("/api/queue/state")
+    .then((r) => (r.ok ? r.json() : null))
+    .then((s) => {
+      const show = !!s && (s.state === "paused" || s.state === "pausing") && s.pending > 0;
+      btn.hidden = !show;
+      btn.textContent = show ? `Start Queue (${s.pending} waiting)` : "Start Queue";
+    })
+    .catch(() => {});
+}
+
 function refreshJobList(preferred) {
+  refreshConsoleQueueButton();
   fetch("/api/jobs")
     .then((r) => r.json())
     .then((jobs) => {
@@ -2111,14 +2322,36 @@ function flushConsoleOutput() {
   if (stick) output.scrollTop = output.scrollHeight;
 }
 
-// The newest log line, shown under the header - in "Download progress" view it's the
-// only log output visible, so e.g. an "Enter OTP:" prompt still gets noticed.
+// A line that asks for something: "Enter OTP:", "PIN?", "Continue? [y/n]".
+const PROMPT_LINE = /[:?]\s*$|\[y\/n\]|\(y\/n\)|\b(enter|type|paste)\b.*\b(otp|pin|code|token)\b/i;
+
+// The newest log line: shown under the header only when Settings say so, and handed
+// to the answer box, which shows the question when a download waits for an answer.
 function setLastLine(line) {
-  const el = document.getElementById("console-last-line");
-  if (!el) return;
   // Strip the "2026-10-04 23:05:41 [I] DSNP : " prefix.
-  el.textContent = (line || "").replace(/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d \[\w\] [^:]+ : /, "").trim()
+  const text = (line || "").replace(/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d \[\w\] [^:]+ : /, "").trim()
     .replace(/^Progress: (\d+%)/, "Muxing: $1");
+  const el = document.getElementById("console-last-line");
+  if (el) el.textContent = el.dataset.always ? text : "";
+  const running = document.getElementById("job-status").textContent === "running";
+  setAsking(running && PROMPT_LINE.test(text) ? text : "");
+}
+
+// question: the prompt a running download waits on, or "" for none. In "auto" mode
+// (Settings -> Web UI) the answer box only shows while there is one - but never
+// vanishes while something is typed into it.
+function setAsking(question) {
+  const form = document.getElementById("console-input-form");
+  if (!form) return;
+  const prompt = document.getElementById("console-input-prompt");
+  const input = document.getElementById("console-input");
+  form.classList.toggle("asking", !!question);
+  prompt.textContent = question;
+  prompt.hidden = !question;
+  if (form.dataset.mode === "auto") {
+    const busy = input.value !== "" || document.activeElement === input;
+    form.hidden = !question && !(busy && !input.disabled);
+  }
 }
 
 function scheduleConsoleFlush() {
@@ -2206,6 +2439,7 @@ function resetProgressPanel() {
   if (empty) empty.hidden = false;
   const last = document.getElementById("console-last-line");
   if (last) last.textContent = "";
+  setAsking("");
 }
 
 // 75 -> "1:15", 3725 -> "1:02:05" (same style as Rich's compact time column).

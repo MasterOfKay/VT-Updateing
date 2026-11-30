@@ -90,6 +90,19 @@ GLOBAL_OPTIONS = [
      "placeholder": "e.g. MasterOfKay"},
 ]
 
+# The Download page's settings tabs (shown with the availability check on): every
+# option above sits on exactly one. The service's own options get a tab of their own.
+OPTION_GROUPS = [
+    ("video", "Video", ("vcodec", "range_", "quality", "vbitrate", "worst")),
+    ("audio", "Audio", ("alang", "acodec", "channels", "abitrate", "atmos", "audio_description", "audio_pick")),
+    ("subs", "Subtitles", ("slang", "no_subs", "no_forced")),
+    ("episodes", "Episodes", ("wanted", "first_title", "delay")),
+    ("tracks", "Tracks & files", ("audio_only", "subs_only", "chapters_only", "no_video", "no_audio",
+                                  "no_chapters", "no_mux", "mux", "tag")),
+    ("keys", "Keys & lists", ("keys", "cache", "no_cache", "list_", "selected")),
+    ("connection", "Connection & log", ("profile", "cdm", "proxy", "no_proxy", "force_proxy")),
+]
+
 
 class CommandError(ValueError):
     pass

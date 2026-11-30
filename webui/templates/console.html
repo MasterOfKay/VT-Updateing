@@ -4,6 +4,7 @@
 <div class="console-page view-{{ console_view }}" id="console-page" data-view="{{ console_view }}">
   <div class="page-head">
     <h1>Console</h1>
+    <button type="button" id="console-start-queue" class="primary console-start-queue" hidden>Start Queue</button>
     <div class="view-switch" role="group" aria-label="What to show">
       <button type="button" data-view="bars">Download progress</button>
       <button type="button" data-view="cli">CLI</button>
@@ -28,7 +29,8 @@
           </div>
           <div id="job-sub" class="job-sub"></div>
           <div id="job-episodes" class="job-episodes" hidden></div>
-          <div id="console-last-line" class="console-last-line"></div>
+          <div id="console-last-line" class="console-last-line" data-always="{{ '1' if last_line else '' }}"></div>
+          <pre id="job-error-log" class="job-error-log" hidden></pre>
           <div id="job-actions" class="job-actions"></div>
           <details class="job-command-details">
             <summary>Command</summary>
@@ -46,7 +48,9 @@
         <pre id="console-output" data-initial-job="{{ job_id }}"></pre>
       </div>
 
-      <form id="console-input-form" class="console-input" autocomplete="off">
+      <form id="console-input-form" class="console-input" autocomplete="off" data-mode="{{ input_mode }}"
+            {% if input_mode == 'auto' %}hidden{% endif %}>
+        <p id="console-input-prompt" class="console-input-prompt" hidden></p>
         <input type="text" id="console-input" placeholder="Answer a prompt (Web Token, OTP code, PIN, y/n&hellip;) and press Enter" aria-label="Answer a prompt" disabled>
         <button type="submit" id="console-input-send" disabled>Send</button>
       </form>

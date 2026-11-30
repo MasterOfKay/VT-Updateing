@@ -87,6 +87,19 @@
             <option value="both">Both</option>
           </select>
         </label>
+        <label class="field field-flag">
+          <input type="checkbox" id="setting-console-last-line">
+          <span>Show the newest CLI line under the title</span>
+        </label>
+        <label class="field narrow">
+          <span>Answer box (OTP code, PIN, token, y/n)</span>
+          <select id="setting-console-input">
+            <option value="always">Always shown</option>
+            <option value="auto">Only when a download asks for something</option>
+          </select>
+        </label>
+        <p class="hint">Either way, the box lights up and shows the question when a download waits for an answer.
+          "Only when asked" saves room on phone screens.</p>
       </fieldset>
       <fieldset>
         <legend>Pinned shows</legend>
