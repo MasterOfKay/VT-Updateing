@@ -88,12 +88,19 @@ class Job:
     display_year: Optional[int] = None
     poster: Optional[str] = None
     poster_checked: bool = False
+    # Proxy servers that were turned down for this download ("id69", ...): a proxy
+    # retry asks vinetrimmer for another server of the country (VT_PROXY_AVOID).
+    avoid_proxies: list = field(default_factory=list)
     _live: bool = field(default=False, repr=False, compare=False)
     process: object = field(default=None, repr=False, compare=False)
     _subscribers: list = field(default_factory=list, repr=False, compare=False)
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False, compare=False)
     _cancel_requested: bool = field(default=False, repr=False, compare=False)
     _saw_failure: bool = field(default=False, repr=False, compare=False)  # see retry.reports_failure
+    _titles: int = field(default=0, repr=False, compare=False)  # "Getting tracks for" lines
+    _no_tracks: int = field(default=0, repr=False, compare=False)  # retry.NO_TRACKS lines
+    _proxy_blocked: bool = field(default=False, repr=False, compare=False)
+    _proxy_server: Optional[str] = field(default=None, repr=False, compare=False)
 
     def to_dict(self):
         return {
@@ -128,6 +135,7 @@ class Job:
         "finished_at", "returncode", "form", "attempt", "retry_of", "retried_by",
         "resume_point", "auto_streak", "current_episode", "last_season", "episodes", "temp_dir", "temp_before",
         "display_name", "display_year", "poster", "poster_checked", "continuation", "pin_id",
+        "avoid_proxies",
     )
 
     def to_state(self):
@@ -480,12 +488,14 @@ class JobQueue:
             return True
         return False
 
-    def retry(self, job_id, auto=False, start=None, front=False):
+    def retry(self, job_id, auto=False, start=None, front=False, avoid_proxies=None):
         """
         Queue a new job re-running a failed/cancelled/interrupted one. For a show that
         died partway through, the new job's -w starts at the episode it died on (see
         retry.resume_wanted) instead of redownloading everything before it.
         start: start the queue right away (default: for manual retries).
+        avoid_proxies: a proxy retry (see _proxy_retry) - these servers are avoided, and
+        it doesn't count towards the auto retry limit.
         Returns the new Job, or None if this job can't be retried (anymore).
         """
         job = self._jobs.get(job_id)
@@ -499,7 +509,9 @@ class JobQueue:
             front = front or job.status in ("interrupted", "stopped")
 
         failed = job.current_episode
-        if auto:
+        if avoid_proxies is not None:
+            streak = job.auto_streak  # the server's fault, not the download's
+        elif auto:
             # Only count auto retries that keep dying at the same episode; one that got
             # further made progress, so it starts a fresh count.
             # (failed None = it died before even reaching an episode: no progress either.)
@@ -538,6 +550,7 @@ class JobQueue:
                 last_season=job.last_season, front=front,
                 display_name=job.display_name, display_year=job.display_year, poster=job.poster,
                 pin_id=job.pin_id,
+                avoid_proxies=list(avoid_proxies if avoid_proxies is not None else job.avoid_proxies or []),
             )
             job.retried_by = new_job.id
         self._save()  # again: the original now has retried_by, so it's dropped from the file
@@ -606,6 +619,8 @@ class JobQueue:
         env = vinetrimmer_env()
         # dl.py's --stop-file (via its env var): "Stop after this episode" creates it.
         env["VT_STOP_FILE"] = self._stop_file(job)
+        # Proxy servers that were blocked for this download: BaseService picks another.
+        env["VT_PROXY_AVOID"] = ",".join(job.avoid_proxies or [])
         try:
             os.unlink(env["VT_STOP_FILE"])
         except OSError:
@@ -654,10 +669,14 @@ class JobQueue:
             job.status = "cancelled"
         elif proc.returncode == STOP_EXIT_CODE and job.stop_requested:
             job.status = "stopped"  # finished an episode and stopped before the next, as asked
-        elif proc.returncode == 0 and not job._saw_failure:
+        elif proc.returncode == 0 and not job._saw_failure and not self._got_nothing(job):
             job.status = "done"
         else:
             job.status = "failed"
+            if proc.returncode == 0:
+                job.append_output("[webui] Marked as failed, not done: " + (
+                    "the VPN/proxy server was blocked by the service" if job._proxy_blocked else
+                    "the service returned no tracks for any title") + ".\n")
         job.finished_at = time.time()
         if job.status != "done":
             job.close_steps()
@@ -670,9 +689,12 @@ class JobQueue:
         # or the next queued job starts.
         if job.status in ("failed", "cancelled") and settings["cleanup_temp"]:
             self._clean_temp(job, temp_dir, temp_before)
-        if job.status == "failed" and settings["auto_retry"]:
+        if job.status == "failed":
             try:
-                self.retry(job.id, auto=True)
+                # A blocked VPN/proxy server: try another one of the same country right
+                # away, auto retry on or off. Anything else: the normal auto retry.
+                if not self._proxy_retry(job) and settings["auto_retry"]:
+                    self.retry(job.id, auto=True)
             except Exception as e:  # never let a retry problem kill the worker thread
                 job.append_output(f"[webui] Auto retry failed: {e}\n")
         for hook in self._finished_hooks:
@@ -683,6 +705,44 @@ class JobQueue:
         self._save()  # a done job drops out of the saved queue here
         job.close_subscribers()
 
+
+    @staticmethod
+    def _got_nothing(job):
+        """Exited fine, but every title came back without tracks (or the proxy was
+        blocked before any did): nothing was downloaded, so it isn't "done"."""
+        if job.argv and any(a in ("--keys", "--list", "--selected") for a in job.argv):
+            return False  # nothing to download in these modes anyway
+        return (job._proxy_blocked and job._no_tracks > 0) or (
+            job._no_tracks > 0 and job._no_tracks >= job._titles)
+
+    PROXY_RETRIES = 3
+
+    def _proxy_retry(self, job):
+        """A job that failed because its VPN/proxy server was blocked: queue it again
+        right away (at the front) with that server avoided, up to PROXY_RETRIES other
+        servers. Returns True if it was queued."""
+        country = retry.proxy_country(job.argv)
+        if not (job._proxy_blocked and country):
+            return False
+        server = job._proxy_server
+        avoid = list(job.avoid_proxies or [])
+        if not server or server in avoid:
+            # No server name in the log, or the same one came back (a server fixed in
+            # vinetrimmer.yml): another try would just hit it again.
+            job.append_output("[webui] The VPN/proxy server was blocked, and no other server "
+                              f"for \"{country}\" could be picked. Try another country.\n")
+            return False
+        avoid.append(server)
+        if len(avoid) > self.PROXY_RETRIES:
+            job.append_output(f"[webui] The VPN/proxy server was blocked again ({len(avoid)} servers "
+                              f"for \"{country}\" tried). Try another country or later.\n")
+            return False
+        new_job = self.retry(job.id, auto=True, front=True, avoid_proxies=avoid)
+        if not new_job:
+            return False
+        job.append_output(f"[webui] The VPN/proxy server {server} was blocked. Trying another "
+                          f"\"{country}\" server ({len(avoid)} of {self.PROXY_RETRIES}).\n")
+        return True
 
     @staticmethod
     def _clean_temp(job, temp_dir, before):
@@ -703,6 +763,15 @@ class JobQueue:
         self._track_episodes(job, line)
         if retry.reports_failure(line):
             job._saw_failure = True
+        if retry.NO_TRACKS in line:
+            job._no_tracks += 1
+        if retry.reports_proxy_block(line):
+            job._proxy_blocked = True
+        server = retry.proxy_server(line)
+        if server:
+            job._proxy_server = server
+        if "Getting tracks for " in line:
+            job._titles += 1
         found = retry.scan_line(line)
         if found is None:
             return

@@ -1,5 +1,9 @@
 # Changelog
 
+## V1.0.7.3
+- Downloads that got no tracks at all (e.g. Netflix "Blacklisted IP Address" through the VPN) now end as "failed" instead of "done". A show where only some episodes are skipped still ends as "done"
+- VPN: when the service blocks the VPN/proxy server, the download is tried again right away with another server of the same country (up to 3 servers, with or without auto retry). Needs the updated `vinetrimmer/services/BaseService.py` (NordVPN and SurfShark)
+
 ## V1.0.7.2
 
 - Netflix 4K: the availability check, its PlayReady choice and the External API always add `-drm playready`. The Netflix script now uses Widevine by default, so before, a 4K download quietly stayed on Widevine

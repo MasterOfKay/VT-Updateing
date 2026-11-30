@@ -375,7 +375,12 @@ class BaseService(ABC):
         hostnames = [host["hostname"] for host in recommendations]
         if not hostnames:
             return None
-        chosen_host = random.choice(hostnames)
+        # Servers a service blocked on an earlier try.
+        avoid = self.proxies_to_avoid()
+        fresh = [h for h in hostnames if h.split(".")[0].lower() not in avoid]
+        if avoid and fresh:
+            self.log.info(f" + Skipping blocked server(s): {', '.join(sorted(avoid))}")
+        chosen_host = random.choice(fresh or hostnames)
 
         return chosen_host
 
@@ -425,7 +430,17 @@ class BaseService(ABC):
         ):
             return None
 
-        hostname = min(items, key=lambda x: x["load"])["connectionName"]
+        avoid = self.proxies_to_avoid()
+        fresh = [x for x in items if x["connectionName"].lower() not in avoid]
+        if avoid and fresh:
+            self.log.info(f" + Skipping blocked server(s): {', '.join(sorted(avoid))}")
+        hostname = min(fresh or items, key=lambda x: x["load"])["connectionName"]
 
         return hostname
+
+    @staticmethod
+    def proxies_to_avoid():
+        """VT_PROXY_AVOID: comma separated proxy servers to not pick ("id69" for NordVPN,
+        the host name for SurfShark) - set by the web UI after a server got blocked."""
+        return {x.strip().lower() for x in os.environ.get("VT_PROXY_AVOID", "").split(",") if x.strip()}
 
