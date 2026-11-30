@@ -1,5 +1,14 @@
 # Changelog
 
+## V1.0.7.1
+
+- Settings → Folders: "Clean temp folder" refuses a temp folder that is or contains your downloads, the program, your personal data, your home folder or a whole drive, and its question names the folder, how many items it holds and their size
+- Console: when the download is done, progress bars for decrypting, Hybrid / Hybrid+ and muxing take over
+- Docker: Hybrid+ works. The image now builds `dovi_tool-unstable`, the AV1 version of `dovi_tool`; before, the normal one was used and failed. Needs one `docker compose up -d --build`
+- Hybrid+ only uses `dovi_tool-unstable` for AV1, and says right away if it's missing
+- Hybrid never reuses working files an earlier run left in `temp`. Before, the next run could take the video of another title from there
+- A failed Hybrid removes its working files and the Dolby Vision download, which could make the next download of that title fail
+
 ## V1.0.7
 
 - Credentials tab: saved logins and cookie files can be removed

@@ -37,6 +37,25 @@ RUN set -eu; \
     install -m 755 yt-dlp /out/linux-binaries/yt-dlp; \
     cp /out/bin/mp4dump /out/linux-binaries/mp4dump
 
+# ---- the AV1 builds of dovi_tool and hdr10plus_tool, needed by Hybrid+ ----
+# quietvoid's releases above handle HEVC only. These forks add AV1 and publish no
+# builds, so they're compiled here, at fixed commits. (Outside Docker,
+# scripts/build-av1-tools.sh builds them from the forks' newest code.)
+FROM rust:1.88-slim-bookworm AS av1tools
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates git \
+ && rm -rf /var/lib/apt/lists/*
+RUN set -eu; mkdir /out; \
+    build() { \
+        git init -q "/src/$1"; cd "/src/$1"; \
+        git fetch -q --depth 1 "https://github.com/sven-pke/$1.git" "$2"; git checkout -q FETCH_HEAD; \
+        # (without the system's font libraries, which only the plot command would use)
+        cargo build --release --locked --no-default-features --features internal-font; \
+        install -s -m 755 "target/release/$1" "/out/$1-unstable"; \
+    }; \
+    build dovi_tool a7d29772620904042fd2c4e44ed189dfe7d903bf; \
+    build hdr10plus_tool 44926ce40c889031d2d7d2b33d5b48e8ac77a421
+
 # ---- YouTube PO token provider: its JS packages (canvas is built per platform) ----
 FROM node:22-bookworm-slim AS pot
 WORKDIR /pot
@@ -65,6 +84,7 @@ RUN apt-get update \
 WORKDIR /app
 COPY --from=tools /out/bin/ /usr/local/bin/
 COPY --from=tools /out/linux-binaries/ /app/linux-binaries/
+COPY --from=av1tools /out/ /usr/local/bin/
 COPY --from=deps /opt/venv /opt/venv
 COPY scripts/subby scripts/subby
 COPY scripts/pyplayready-0.6.0 scripts/pyplayready-0.6.0

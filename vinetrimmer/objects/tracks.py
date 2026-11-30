@@ -25,7 +25,7 @@ from langcodes import Language
 from requests import Session
 from vinetrimmer import config
 from vinetrimmer.constants import LANGUAGE_MUX_MAP, TERRITORY_MAP
-from vinetrimmer.utils import Cdm, get_boxes, get_closest_match, is_close_match, try_get
+from vinetrimmer.utils import Cdm, get_boxes, get_closest_match, is_close_match, stepprogress, try_get
 from vinetrimmer.utils.collections import as_list
 from vinetrimmer.utils.io import aria2c, download_range, saldl, m3u8re
 from vinetrimmer.utils.proxy_bridge import local_proxy
@@ -865,12 +865,12 @@ class Track:
                 pass
             self._location = None
 
-    def repackage(self):
+    def repackage(self, on_progress=None):
         if not self._location:
             raise ValueError("Cannot repackage a Track that has not been downloaded.")
         fixed_file = f"{self._location}_fixed.mkv"
         try:
-            subprocess.run([
+            stepprogress.run([
                 "ffmpeg", "-hide_banner",
                 "-loglevel", "panic",
                 "-i", self._location,
@@ -879,7 +879,7 @@ class Track:
                 "-fflags", "bitexact",  # only have minimal tag data, reproducible mux
                 "-codec", "copy",
                 fixed_file
-            ], check=True)
+            ], on_progress and 2 * os.path.getsize(self._location), on_progress, check=True)
             self.swap(fixed_file)
         except subprocess.CalledProcessError:
             pass
@@ -2066,7 +2066,7 @@ class Tracks:
         from vinetrimmer import parsers
         return parsers.ism.parse(**kwargs)
 
-    def mux(self, prefix):
+    def mux(self, prefix, on_progress=None):
         """
         Takes the Video, Audio and Subtitle Tracks, and muxes them into an MKV file.
         It will attempt to detect Forced/Default tracks, and will try to parse the language codes of the Tracks
@@ -2231,6 +2231,9 @@ class Tracks:
             if line.startswith("Progress:"):
                 in_progress = True
                 sys.stdout.write("\r" + line.rstrip('\n'))
+                percent = re.match(r"Progress: (\d+)%", line)
+                if on_progress and percent:
+                    on_progress(int(percent.group(1)) / 100)
             else:
                 if in_progress:
                     in_progress = False

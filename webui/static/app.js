@@ -79,29 +79,39 @@ function formatBytes(n) {
 }
 
 function showTempUsage(info) {
-  document.getElementById("temp-usage").textContent =
-    `${info.count} item(s), ${formatBytes(info.bytes)} in ${info.path}` + (info.busy ? " (a job is running)" : "");
-  document.getElementById("btn-clean-temp").disabled = info.busy || info.count === 0;
+  document.getElementById("temp-usage").textContent = info.unsafe
+    ? `${info.path} can't be cleaned: ${info.unsafe}. Choose another temp folder.`
+    : `${info.count} item(s), ${formatBytes(info.bytes)} in ${info.path}` + (info.busy ? " (a job is running)" : "");
+  document.getElementById("btn-clean-temp").disabled = Boolean(info.unsafe) || info.busy || info.count === 0;
+}
+
+function fetchTempUsage() {
+  return fetch("/api/temp")
+    .then((r) => (r.ok ? r.json() : Promise.reject(new Error("Restart the web UI to use this."))))
+    .then((info) => {
+      showTempUsage(info);
+      return info;
+    });
 }
 
 function loadTempUsage() {
-  fetch("/api/temp")
-    .then((r) => (r.ok ? r.json() : Promise.reject(new Error("Restart the web UI to use this."))))
-    .then(showTempUsage)
-    .catch((e) => { document.getElementById("temp-usage").textContent = e.message; });
+  fetchTempUsage().catch((e) => { document.getElementById("temp-usage").textContent = e.message; });
 }
 
 function cleanTempFolder() {
   const msg = document.getElementById("temp-message");
-  if (!confirm("Delete EVERYTHING in the temp folder?\n\nDon't do this while vinetrimmer is downloading " +
-               "in a terminal outside this web UI. That download would break.")) return;
-  fetch("/api/temp/clean", { method: "POST" })
-    .then(async (r) => {
-      const body = await r.json();
-      if (!r.ok) throw new Error(body.error || "Failed to clean");
-      return body;
-    })
-    .then((info) => {
+  say(msg, "", "");
+  // Ask about the folder as it is now: it may have changed since the page was loaded.
+  fetchTempUsage()
+    .then(async (now) => {
+      if (now.unsafe || now.busy || !now.count) return;
+      if (!confirm(`Delete EVERYTHING in this folder?\n\n${now.path}\n` +
+                   `${now.count} item(s), ${formatBytes(now.bytes)}\n\n` +
+                   "Don't do this while vinetrimmer is downloading in a terminal outside this web UI. " +
+                   "That download would break.")) return;
+      const r = await fetch("/api/temp/clean", { method: "POST" });
+      const info = await r.json();
+      if (!r.ok) throw new Error(info.error || "Failed to clean");
       showTempUsage(info);
       say(msg, `Removed ${info.removed} item(s).` +
         (info.failed.length ? ` Could not delete (in use?): ${info.failed.join(", ")}` : ""),
@@ -139,6 +149,10 @@ function saveStoragePaths() {
     .then((paths) => {
       showStoragePaths(paths);
       say(msg, "Saved. New jobs use these folders right away.", "ok");
+      if (document.getElementById("btn-clean-temp")) {
+        say(document.getElementById("temp-message"), "", "");  // it was about the old folder
+        loadTempUsage();
+      }
     })
     .catch((e) => {
       say(msg, e.message, "err");
@@ -2236,8 +2250,35 @@ function renderTrackRow(t, big) {
     </div>`;
 }
 
+// What follows the download (decrypting, hybrid, muxing): one bar per step.
+function renderSteps(steps) {
+  const current = steps.findIndex((s) => s.state === "active");
+  const failed = steps.some((s) => s.state === "failed");
+  const title = current >= 0 ? `${steps[current].name} &middot; step ${current + 1} of ${steps.length}`
+    : steps.every((s) => s.state === "waiting") ? "Download finished"
+    : steps.some((s) => s.state === "waiting") ? "Processing"
+    : failed ? "Finished, but not every step worked" : "Processing finished";
+  return `<div class="progress-summary">${title}</div>` + steps.map((s) => {
+    const status = s.state === "waiting" ? "Waiting" : s.state === "done" ? "Done"
+      : s.state === "failed" ? "Failed" : "Running";
+    const time = s.elapsed === undefined || s.state === "waiting" ? ""
+      : s.state === "active" ? `${formatDuration(s.elapsed)} elapsed` : `took ${formatDuration(s.elapsed)}`;
+    return `
+      <div class="progress-track progress-step big ${s.state === "waiting" ? "queued" : s.state}">
+        <div class="progress-name">${escapeHtml(s.name)}${s.detail ? `<span class="step-detail">${escapeHtml(s.detail)}</span>` : ""}</div>
+        <div class="progress-row">
+          <div class="progress-bar" role="progressbar" aria-label="${escapeHtml(s.name)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${s.percent}"><div style="width:${s.percent}%"></div></div>
+          <span class="progress-pct">${s.percent}%</span>
+          <span class="progress-status">${status}</span>
+          <span class="progress-time">${time}</span>
+        </div>
+      </div>`;
+  }).join("");
+}
+
 // Remembered across re-renders (the panel's HTML is rebuilt on every snapshot).
 let subtitlesExpanded = false;
+let downloadsExpanded = false;
 
 function renderProgressPanel() {
   progressFrame = null;
@@ -2265,7 +2306,13 @@ function renderProgressPanel() {
   // roughly the slowest active video/audio track's.
   const etas = main.filter((t) => trackState(t) === "active" && t.eta !== undefined).map((t) => t.eta);
   const overall = etas.length ? ` &middot; about ${formatDuration(Math.max(...etas))} remaining` : "";
-  const html = [`<div class="progress-summary">${done} / ${tracks.length} tracks downloaded${overall}</div>`];
+  const steps = snapshot.steps || [];
+  const summary = `${done} / ${tracks.length} tracks downloaded${overall}`;
+  // Once processing starts its bars take over, and the downloads fold away below them.
+  const html = steps.length
+    ? [renderSteps(steps), `<details class="progress-downloads"${downloadsExpanded ? " open" : ""}>
+        <summary class="progress-group">${summary}</summary>`]
+    : [`<div class="progress-summary">${summary}</div>`];
 
   ["Video", "Audio"].forEach((type) => {
     const list = byType(type);
@@ -2291,11 +2338,17 @@ function renderProgressPanel() {
       </details>`);
   }
 
-  const scroll = panel.scrollTop;
+  if (steps.length) html.push("</details>");
+  // Back to the top when the processing bars appear, wherever the track list was.
+  const switched = steps.length > 0 && !panel.querySelector(".progress-step");
+  const scroll = switched ? 0 : panel.scrollTop;
   panel.innerHTML = html.join("");
   panel.scrollTop = scroll;
+  if (switched && panel.parentElement) panel.parentElement.scrollTop = 0;
   const details = panel.querySelector(".progress-subs");
   if (details) details.addEventListener("toggle", () => { subtitlesExpanded = details.open; });
+  const downloads = panel.querySelector(".progress-downloads");
+  if (downloads) downloads.addEventListener("toggle", () => { downloadsExpanded = downloads.open; });
 }
 
 /* ---------------- Update tab ---------------- */

@@ -4,6 +4,7 @@ The web UI and the CLI share the same queue state file, so the web UI can contin
 and the CLI can continue a web UI job that was killed or crashed.
 """
 import codecs
+import json
 import os
 import queue as pyqueue
 import tempfile
@@ -24,6 +25,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 
 PROGRESS_MARKER = "@@VT_PROGRESS@@ "
+PROGRESS_LINE = re.compile(re.escape(PROGRESS_MARKER) + r"([^\r\n]*)\n")
 # dl.py's exit code after stopping on its --stop-file (STOP_EXIT_CODE there).
 STOP_EXIT_CODE = 3
 
@@ -168,10 +170,29 @@ class Job:
 
     def set_progress(self, snapshot):
         with self._lock:
+            if snapshot.startswith('{"steps"'):
+                # What follows the download is sent on its own: it joins the track list.
+                try:
+                    snapshot = json.dumps({**json.loads(self.progress or "{}"), **json.loads(snapshot)},
+                                          ensure_ascii=False)
+                except ValueError:
+                    return
             self.progress = snapshot
             subs = list(self._subscribers)
         for q in subs:
             q.put(("progress", snapshot))
+
+    def close_steps(self):
+        """The run ended without finishing: no step is still running."""
+        try:
+            data = json.loads(self.progress or "{}")
+        except ValueError:
+            return
+        running = [step for step in data.get("steps", []) if step.get("state") == "active"]
+        for step in running:
+            step.update(state="failed", detail="Stopped here")
+        if running:
+            self.set_progress(json.dumps(data, ensure_ascii=False))
 
     def subscribe(self):
         """Returns a queue.Queue that first replays history, then streams live items:
@@ -638,6 +659,8 @@ class JobQueue:
         else:
             job.status = "failed"
         job.finished_at = time.time()
+        if job.status != "done":
+            job.close_steps()
         try:
             os.unlink(env["VT_STOP_FILE"])
         except OSError:
@@ -777,7 +800,7 @@ class JobQueue:
         - Otherwise it's only flushed after output pauses (see _pump_output), which
           is how input() prompts without a newline become visible.
         """
-        if "\r" not in buffer:
+        if "\r" not in buffer or PROGRESS_MARKER in buffer:  # (a snapshot still arriving)
             return buffer
         frames = [f for f in buffer.split("\r") if f.strip()]
         if frames and not frames[-1].startswith(PROGRESS_MARKER):
@@ -816,7 +839,7 @@ class JobQueue:
                 # Output paused mid-line: most likely a prompt waiting for input.
                 # (A progress snapshot still being written is never flushed early,
                 # and in-place redraws are already shown by _handle_partial.)
-                if buffer and "\r" not in buffer and \
+                if buffer and "\r" not in buffer and PROGRESS_MARKER not in buffer and \
                         not PROGRESS_MARKER.startswith(buffer[:len(PROGRESS_MARKER)]):
                     self._handle_line(job, buffer)
                     buffer = ""
@@ -833,6 +856,9 @@ class JobQueue:
             if hold:
                 buffer = buffer[:-1]
             buffer = buffer.replace("\r\n", "\n")
+            # A snapshot can arrive in the middle of a line that is still being redrawn
+            # (mkvmerge's "Progress: 42%"): take it out, the line goes on around it.
+            buffer = PROGRESS_LINE.sub(lambda m: job.set_progress(m.group(1).strip()) or "", buffer)
             *lines, buffer = buffer.split("\n")
             for line in lines:
                 self._handle_line(job, line)

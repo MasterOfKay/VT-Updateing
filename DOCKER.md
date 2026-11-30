@@ -18,7 +18,8 @@ In the installation folder:
 docker compose up -d --build
 ```
 
-Then open <http://127.0.0.1:8787>. The first build takes a few minutes.
+Then open <http://127.0.0.1:8787>. The first build takes a few minutes; part of it compiles the
+AV1 versions of `dovi_tool` and `hdr10plus_tool` that Hybrid+ needs.
 
 On the first start your `vinetrimmer.yml`, services, service configs, devices, cookies,
 certs, cache, key vault (`key_store.db`), web UI settings and pinned shows are **copied**

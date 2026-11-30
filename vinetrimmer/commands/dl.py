@@ -46,7 +46,8 @@ from vinetrimmer.utils.click import (AliasedGroup, ContextData, acodec_param, la
                                      range_param, vcodec_param, wanted_param, channels_param)
 from vinetrimmer.utils.collections import as_list, merge_dict
 from vinetrimmer.utils.io import load_yaml
-from vinetrimmer.utils import track_export
+from vinetrimmer.utils import stepprogress, track_export
+from vinetrimmer.utils.stepprogress import Step, Steps
 from vinetrimmer.utils.widevine.device import LocalDevice, RemoteDevice
 from pyplayready.cdm import Cdm as Cdm_PR
 from pyplayready.device import Device as Device_PR
@@ -60,6 +61,11 @@ from xml.sax.saxutils import escape
 # Prefix of the progress snapshot lines printed for the web UI - must match
 # PROGRESS_MARKER in webui/queue_manager.py.
 WEBUI_PROGRESS_MARKER = "@@VT_PROGRESS@@ "
+
+
+def print_webui_progress(payload):
+    # soft_wrap: the web UI parses this line whole, Rich must not wrap it.
+    console.print(WEBUI_PROGRESS_MARKER + payload, soft_wrap=True, markup=False, highlight=False, emoji=False)
 # --stop-file: exit code when it stopped before the next title (not an error, not "done").
 STOP_EXIT_CODE = 3
 
@@ -1334,9 +1340,7 @@ def result(ctx, service, quality, range_, wanted, alang, slang, audio_only, subs
                                          ensure_ascii=False)
                 if payload != last_payload[0]:
                     last_payload[0] = payload
-                    # soft_wrap: the web UI parses this line whole, Rich must not wrap it.
-                    console.print(WEBUI_PROGRESS_MARKER + payload, soft_wrap=True, markup=False,
-                                  highlight=False, emoji=False)
+                    print_webui_progress(payload)
 
             def loop():
                 while not stop.wait(0.5):
@@ -1590,6 +1594,28 @@ def result(ctx, service, quality, range_, wanted, alang, slang, audio_only, subs
             log.info(f"✓ ALL COMPLETE: {len(track_list)} tracks downloaded successfully")
             log.info("=" * 80)
         
+        # What follows the download gets a progress bar each on the web UI.
+        def needs_repackaging(track):
+            return bool(track.needs_repack or
+                        (config.decrypter == "mp4decrypt" and isinstance(track, (VideoTrack, AudioTrack))))
+
+        def size_of(track):
+            path = track.locate()
+            return os.path.getsize(path) if path and os.path.isfile(path) else 0
+
+        steps = Steps(print_webui_progress if webui_progress else None)
+        to_decrypt = [t for t in title.tracks if t.encrypted and not isinstance(t, TextTrack)]
+        to_repackage = [t for t in title.tracks if needs_repackaging(t)]
+        decrypt_step = (steps.add("Decrypting" if to_decrypt else "Repackaging")
+                        if to_decrypt or to_repackage else Step())
+        hybrid_name = "Hybrid+" if is_hybridplus_mode and service_name.lower() == "netflix" else "Hybrid"
+        hybrid_step = steps.add(hybrid_name) if is_hybrid_mode else Step()
+        mux_step = steps.add("Muxing") if not no_mux and list(title.tracks) else Step()
+        steps.publish()
+        if decrypt_step.watched:
+            # Decrypting a file takes about twice as long as repackaging it.
+            decrypt_step.plan(sum(2 * size_of(t) for t in to_decrypt) + sum(size_of(t) for t in to_repackage))
+
         # Process post-download tasks (ccextractor, decryption, etc.)
         for track in title.tracks:
             if isinstance(track, VideoTrack) and track.needs_ccextractor_first and not no_subs:
@@ -1633,6 +1659,10 @@ def result(ctx, service, quality, range_, wanted, alang, slang, audio_only, subs
                     raise click.ClickException(" - No decrypter specified")
                 if track.smooth:
                     config.decrypter = "mp4decrypt"
+                encrypted_size = size_of(track)
+                which = (f"Track {to_decrypt.index(track) + 1} of {len(to_decrypt)} "
+                         f"({type(track).__name__.replace('Track', '').lower()})")
+                on_progress = decrypt_step.part(2 * encrypted_size, which)
                 if config.decrypter == "packager":
                     platform = {"win32": "win", "darwin": "osx"}.get(sys.platform, sys.platform)
                     names = ["shaka-packager", "packager", f"packager-{platform}"]
@@ -1658,7 +1688,9 @@ def result(ctx, service, quality, range_, wanted, alang, slang, audio_only, subs
                             f"label={i}:key_id={kid.lower()}:key={key.lower()}"
                             for i, (kid, key) in enumerate(extra_keys.items(), start=2)
                         ]
-                        subprocess.run([
+                        # (packager reads the file, writes a copy to temp_dir, then does
+                        # the same from there into the output: four times the size)
+                        stepprogress.run([
                             executable,
                             "input={},stream={},output={}".format(
                                 track.locate(),
@@ -1668,7 +1700,7 @@ def result(ctx, service, quality, range_, wanted, alang, slang, audio_only, subs
                             "--enable_raw_key_decryption", "--keys",
                             ",".join(key_labels),
                             "--temp_dir", directories.temp
-                        ], check=True)
+                        ], 4 * encrypted_size, on_progress, check=True)
                     except subprocess.CalledProcessError:
                         raise click.ClickException(" - Failed!")
                 elif config.decrypter == "mp4decrypt":
@@ -1683,13 +1715,14 @@ def result(ctx, service, quality, range_, wanted, alang, slang, audio_only, subs
                     for kid, key in [(track.kid, track.key), *extra_keys.items()]:
                         key_args += ["--key", f"{kid.lower()}:{key.lower()}"]
                     try:
-                        subprocess.run([
+                        stepprogress.run([
                             executable,
-                            "--show-progress",
+                            # (the web UI has its own bar; this one would only clutter its log)
+                            *([] if webui_progress else ["--show-progress"]),
                             *key_args,
                             track.locate(),
                             dec,
-                        ])
+                        ], 2 * encrypted_size, on_progress)
                     except subprocess.CalledProcessError:
                         raise click.ClickException(" - Failed!")
                 else:
@@ -1698,13 +1731,17 @@ def result(ctx, service, quality, range_, wanted, alang, slang, audio_only, subs
                 log.info(" + Decrypted")
   
 
-            if track.needs_repack or (config.decrypter == "mp4decrypt" and isinstance(track, (VideoTrack, AudioTrack))):
+            if needs_repackaging(track):
                 log.info("Repackaging stream with FFmpeg (to fix malformed streams)")
-                track.repackage()
+                what = type(track).__name__.replace("Track", "").lower()
+                track.repackage(decrypt_step.part(size_of(track), f"Repackaging the {what} track"))
                 log.info(" + Repackaged")
 
             if isinstance(track, VideoTrack) and track.needs_ccextractor and not no_subs:
                 ccextractor()
+
+        if decrypt_step.watched:
+            decrypt_step.done()
 
         # Process hybrid mode after all tracks are downloaded and decrypted
         if is_hybrid_mode and not hybrid_processed:
@@ -1753,16 +1790,20 @@ def result(ctx, service, quality, range_, wanted, alang, slang, audio_only, subs
             
             if not hdr10_track or not dv_track:
                 log.error(" - Hybrid mode requires both tracks")
+                hybrid_step.fail("A video track is missing")
             else:
                 try:
                     primary_audio_track = title.tracks.audios[0] if title.tracks.audios else None
                     # Process hybrid tracks
+                    if hybrid_step.watched:
+                        hybrid_step.update(0)
                     hybrid = Hybrid(
                         hdr10_track=hdr10_track,
                         dv_track=dv_track,
                         temp_dir=directories.temp,
                         service_name=service_name,
-                        audio_track=primary_audio_track
+                        audio_track=primary_audio_track,
+                        step=hybrid_step
                     )
                     
                     # Get the hybrid output file
@@ -1849,12 +1890,19 @@ def result(ctx, service, quality, range_, wanted, alang, slang, audio_only, subs
                                 log.warning(f" - Failed to clean up {os.path.basename(file_path)}: {e}")
                         
                         hybrid_processed = True
+                        hybrid_step.done()
                     else:
                         log.error(" - Hybrid output file not found")
-                        
+                        hybrid_step.fail("No output file")
+
                 except Exception as e:
                     log.error(f" - Hybrid processing failed: {e}")
                     log.warning(" - Continuing with original HDR10 track only")
+                    hybrid_step.fail("Didn't work, keeping the HDR10 video only")
+                    # Its file would otherwise stay in temp, where the next download of
+                    # this title would try to resume it and fail.
+                    if dv_track is not hdr10_track:
+                        dv_track.delete()
                     # Keep only HDR10 track on failure
                     title.tracks.videos = [hdr10_track]
                     
@@ -1905,12 +1953,18 @@ def result(ctx, service, quality, range_, wanted, alang, slang, audio_only, subs
             if str(effective_crop).strip().lower() not in ('', 'none', 'off', 'false', '0'):
                 _apply_crop(title.tracks.videos, effective_crop)
             log.info("Muxing tracks into an MKV container")
-            muxed_location, returncode = title.tracks.mux(title.filename)
+            if mux_step.watched:
+                mux_step.update(0)
+            muxed_location, returncode = title.tracks.mux(
+                title.filename, on_progress=mux_step.update if mux_step.watched else None
+            )
             if returncode == 1:
                 log.warning(" - mkvmerge had at least one warning, will continue anyway...")
             elif returncode >= 2:
+                mux_step.fail("mkvmerge failed")
                 raise log.exit(" - Failed to mux tracks into MKV file")
             log.info(" + Muxed")
+            mux_step.done()
             
             # Apply tag to file metadata if configured
             if hasattr(config, 'tag') and config.tag:

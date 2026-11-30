@@ -272,6 +272,10 @@ pre {
 .progress-pct { width: 3.5em; text-align: right; color: var(--text); }
 .progress-status { width: 11em; color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .progress-time { width: 15em; color: var(--text); white-space: nowrap; text-align: right; }
+.progress-step .progress-name { white-space: normal; }
+.progress-step .step-detail { margin-left: 10px; color: var(--text-dim); }
+.progress-downloads { margin-top: 14px; border-top: 1px solid var(--border); }
+.progress-downloads summary { cursor: pointer; }
 @media (max-width: 640px) {
   .progress-row { flex-wrap: wrap; }
   .progress-bar { flex-basis: 100%; }
