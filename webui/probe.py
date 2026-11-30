@@ -33,9 +33,9 @@ NETFLIX_COMBOS = {
 }
 # "Everything": every manifest once (the hybrids are covered by their parts).
 NETFLIX_ALL = ["h264:sdr", "h265:sdr", "h265:hdr10", "h265:dv", "av1:sdr", "av1:hdr10", "vp9:sdr", "vp9:hdr10"]
-# Netflix check quality -> -drm: PlayReady (default) is the only way to 4K, Widevine
-# tops out at 1080p.
-NETFLIX_QUALITY_DRM = {"2160": "", "1080": "widevine"}
+# Netflix check quality -> -drm: PlayReady is the only way to 4K, Widevine tops out at
+# 1080p. Always given: which one the Netflix script uses by default has changed before.
+NETFLIX_QUALITY_DRM = {"2160": "playready", "1080": "widevine"}
 CODEC_NAMES = {"h264": "H.264", "h265": "H.265", "av1": "AV1", "vp9": "VP9"}
 
 # Form fields that would change what gets listed or make the run do more than list.
@@ -73,15 +73,10 @@ class Probe:
         self.episode = (form.get("check_episode") or "").strip().upper() or (base.episode if base else None)
         self.quality = quality if quality in NETFLIX_QUALITY_DRM else None
         if self.service == "Netflix" and mode == "keys":
-            # The key check is about 4K: PlayReady (the default -drm). Widevine keys
-            # come from the CDM anyway.
-            self.form.pop("svc__drm_system", None)
+            # The key check is about 4K: PlayReady. Widevine keys come from the CDM anyway.
+            self.form["svc__drm_system"] = "playready"
         elif self.service == "Netflix" and self.quality:
-            drm = NETFLIX_QUALITY_DRM[self.quality]
-            if drm:
-                self.form["svc__drm_system"] = drm
-            else:
-                self.form.pop("svc__drm_system", None)
+            self.form["svc__drm_system"] = NETFLIX_QUALITY_DRM[self.quality]
         self.status = "running"  # running -> done | failed | cancelled
         self.steps = []
         self.result = None
@@ -113,7 +108,7 @@ class Probe:
             label = f"{vcodec.upper()} {range_.upper() if range_ != 'sdr' else 'SDR'}" if range_ \
                 else vcodec.upper()
         step = {"label": label, "vcodec": vcodec, "range": range_, "status": "pending",
-                "message": None, "log": deque(maxlen=40)}
+                "message": None, "log": deque(maxlen=400)}
         self.steps.append(step)
         return step
 

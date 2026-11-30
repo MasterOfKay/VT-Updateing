@@ -70,6 +70,14 @@ fieldset, .panel { padding: 12px; margin-bottom: 12px; }
 .fold > summary span { display: block; margin: 2px 0 0 18px; }
 .fold > :not(summary) { padding-left: 12px; padding-right: 12px; }
 .fold > fieldset.bare { padding: 0 12px 4px; }
+.opts { padding-top: 12px; }
+.opts > h2, .opts > .hint { margin-left: 12px; margin-right: 12px; }
+.opts-tabs { padding: 2px 4px 0; }
+.opts-tabs button { min-height: 44px; padding: 8px 9px; }
+.opts-panel { padding: 12px 12px 2px; }
+.opts .field-flag input[type="checkbox"] { width: 40px; height: 24px; }
+.opts .field-flag input[type="checkbox"]::after { width: 18px; height: 18px; }
+.opts .field-flag input[type="checkbox"]:checked::after { transform: translateX(16px); }
 
 .start-bar { position: fixed; left: 0; right: 0; bottom: var(--tabbar); z-index: 20; display: flex; flex-direction: column-reverse;
   padding: 8px max(var(--gutter), env(safe-area-inset-right)) 8px max(var(--gutter), env(safe-area-inset-left));

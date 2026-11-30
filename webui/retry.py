@@ -17,6 +17,11 @@ DEFAULT_SETTINGS = {
     "auto_retry": False, "auto_retry_max": 3, "cleanup_temp": True,
     # Console tab: "bars" (download progress only), "cli" (log only) or "both".
     "console_view": "bars",
+    # Console tab: the newest log line under the title.
+    "console_last_line": False,
+    # Console tab: the answer box (OTP, PIN, token...) - "always" shown, or "auto": only
+    # while a download asks for something.
+    "console_input": "always",
     # Experimental availability check on the Download page, and posters for it/the queue.
     "experimental_check": False, "fetch_posters": False,
     # Update tab: also offer pre-release (experimental) builds.
@@ -28,9 +33,10 @@ DEFAULT_SETTINGS = {
     # Discover tab: which country's catalogue to show (JustWatch), and the text language.
     "discover_country": "DE", "discover_language": "en",
 }
-_BOOL_SETTINGS = ("auto_retry", "cleanup_temp", "experimental_check", "fetch_posters",
+_BOOL_SETTINGS = ("auto_retry", "cleanup_temp", "console_last_line", "experimental_check", "fetch_posters",
                   "update_prereleases", "fetch_air_dates", "warn_check_busy")
 _CONSOLE_VIEWS = ("bars", "cli", "both")
+_CONSOLE_INPUTS = ("always", "auto")
 _settings_lock = threading.Lock()
 
 # Same bounds as vinetrimmer/utils/click.py's wanted_param.
@@ -58,6 +64,8 @@ def _clean(data, out):
         out["discover_language"] = data["discover_language"]
     if data.get("console_view") in _CONSOLE_VIEWS:
         out["console_view"] = data["console_view"]
+    if data.get("console_input") in _CONSOLE_INPUTS:
+        out["console_input"] = data["console_input"]
     if "pin_check_hours" in data:
         try:
             out["pin_check_hours"] = max(0, min(24 * 366, int(data["pin_check_hours"])))

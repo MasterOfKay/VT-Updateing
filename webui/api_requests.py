@@ -400,8 +400,8 @@ class Requests:
             if data.get("wanted") or data.get("season") not in (None, ""):
                 spec["wanted"] = parse_wanted(data)
             form = self._form(spec, chosen["codec"], chosen["range"])
-            if spec["service"] == "Netflix" and chosen["tier"] <= 1080:
-                form["svc__drm_system"] = "widevine"
+            if spec["service"] == "Netflix":
+                form["svc__drm_system"] = "widevine" if chosen["tier"] <= 1080 else "playready"
             form.update(request.forced_options)
             # -q only when a smaller picture than the best one is meant.
             best = max(o["tier"] for o in request.options
@@ -509,8 +509,9 @@ class Requests:
         if spec["sub_lang"]:
             form["slang"] = spec["sub_lang"]
         # Netflix: Widevine reaches 1080p and always gets its keys; 4K needs PlayReady.
-        if spec["service"] == "Netflix" and spec["quality"] and spec["quality"] <= 1080:
-            form["svc__drm_system"] = "widevine"
+        # Always given: which one the Netflix script uses by default has changed before.
+        if spec["service"] == "Netflix":
+            form["svc__drm_system"] = "widevine" if spec["quality"] and spec["quality"] <= 1080 else "playready"
         return form
 
     @staticmethod

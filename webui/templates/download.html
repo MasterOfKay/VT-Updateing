@@ -21,9 +21,6 @@
     <p class="hint pick-hint" id="title-hint"></p>
   </div>
 
-  {#- With the availability check on, its picks fill the option fields - so those are
-      folded away to keep the page short. #}
-  {% set collapse = settings.experimental_check %}
   <div class="download-grid">
     <div class="download-main">
       {% if settings.experimental_check %}
@@ -51,7 +48,7 @@
             <label class="field narrow">
               <span>Max quality to check</span>
               <select id="check-quality">
-                <option value="2160">4K with PlayReady (the default), also shows 1080p</option>
+                <option value="2160">4K with PlayReady (-drm playready), also shows 1080p</option>
                 <option value="1080">1080p with Widevine (-drm widevine)</option>
               </select>
             </label>
@@ -92,14 +89,53 @@
         <p id="probe-message" class="message"></p>
         <div id="probe-result"></div>
       </fieldset>
+
+      {#- Every option, the service's own too, on one panel: the check's picks land here,
+          and each tab counts what's set on it. #}
+      <section class="panel opts" id="opts" aria-labelledby="opts-title">
+        <h2 id="opts-title">Download settings</h2>
+        <p class="hint">Clicking something in the check's result fills these in. The download runs with exactly
+          what's set here.</p>
+        <div class="opts-tabs" role="tablist" aria-labelledby="opts-title">
+          {% for g in option_groups %}
+          <button type="button" role="tab" id="opts-tab-{{ g.id }}" data-opt-tab="{{ g.id }}"
+            aria-controls="opts-panel-{{ g.id }}" aria-selected="{{ 'true' if loop.first else 'false' }}"
+            tabindex="{{ '0' if loop.first else '-1' }}">{{ g.label }}<span class="opts-count" data-count-for="{{ g.id }}"></span></button>
+          {% if g.id == "episodes" %}
+          <button type="button" role="tab" id="service-options-wrap" data-opt-tab="service" aria-controls="opts-panel-service"
+            aria-selected="false" tabindex="-1" hidden><span class="opts-service-name">Service</span><span class="opts-count" data-count-for="service"></span></button>
+          {% endif %}
+          {% endfor %}
+        </div>
+        {% for g in option_groups %}
+        <div class="opts-panel option-grid" role="tabpanel" id="opts-panel-{{ g.id }}" data-opt-panel="{{ g.id }}"
+          aria-labelledby="opts-tab-{{ g.id }}"{% if not loop.first %} hidden{% endif %}>
+          {% for opt in g.options %}
+            {% include "_option_field.html" %}
+          {% endfor %}
+          {% if g.id == "connection" %}
+          <label class="field field-flag">
+            <input type="checkbox" name="debug" id="opt_debug">
+            <span>Show detailed (DEBUG) log messages <code class="opt-flag">--debug</code></span>
+          </label>
+          {% endif %}
+        </div>
+        {% endfor %}
+        <div class="opts-panel" role="tabpanel" id="opts-panel-service" data-opt-panel="service"
+          aria-labelledby="service-options-wrap" hidden>
+          <p class="hint">Options only this service's script has.</p>
+          <div id="service-options" hidden>
+            <div id="service-options-body" class="option-grid"></div>
+          </div>
+        </div>
+      </section>
       {% else %}
       <fieldset>
         <legend>Connection</legend>
         {% include "_connection.html" %}
       </fieldset>
-      {% endif %}
 
-      <details class="fold"{% if not collapse %} open{% endif %}>
+      <details class="fold" open>
         <summary>Options <span>quality, codec, languages, episodes</span></summary>
         <div class="option-grid">
           <label class="field field-flag">
@@ -112,7 +148,7 @@
         </div>
       </details>
 
-      <details class="fold" id="service-options-wrap" hidden{% if not collapse %} open{% endif %}>
+      <details class="fold" id="service-options-wrap" hidden open>
         <summary>Service-specific options</summary>
         <fieldset id="service-options" class="bare" hidden>
           <div id="service-options-body" class="option-grid"></div>
@@ -127,6 +163,7 @@
           {% endfor %}
         </div>
       </details>
+      {% endif %}
     </div>
 
     <aside class="download-side">

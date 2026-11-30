@@ -7,7 +7,7 @@ from flask import Flask, Response, jsonify, render_template, request, send_from_
 
 from . import cleanup, command_builder, config_io, paths, probe, retry, service_checks, services_info
 from . import api_server, api_settings, discover, discover_links
-from . import config_editor, folders, guard, service_manager, vpn
+from . import config_editor, folders, guard, logtext, service_manager, vpn
 from . import pins as pins_module
 from . import updater
 from .queue_manager import job_queue
@@ -52,6 +52,13 @@ def create_app(ui_port=None, host=None):
         argv = command_builder.build_argv(data, service_name, info["options"] if info else [])
         return argv, info
 
+    def _log_response(text, name):
+        """?download=1 saves it as a file, otherwise it's shown as text."""
+        headers = {"Cache-Control": "no-store"}
+        if request.args.get("download"):
+            headers["Content-Disposition"] = f'attachment; filename="{name}"'
+        return Response(text, mimetype="text/plain; charset=utf-8", headers=headers)
+
     # ---- pages ----
 
     @app.get("/")
@@ -72,12 +79,15 @@ def create_app(ui_port=None, host=None):
             if configured:
                 opt["value"] = configured
             options.append(opt)
+        by_key = {o["key"]: o for o in options}
 
         return render_template(
             "download.html",
             services=services_info.list_services(),
             primary_options=[o for o in options if o["section"] == "primary"],
             advanced_options=[o for o in options if o["section"] == "advanced"],
+            option_groups=[{"id": gid, "label": label, "options": [by_key[k] for k in keys]}
+                           for gid, label, keys in command_builder.OPTION_GROUPS],
             settings=retry.get_settings(),
             vpn=vpn.status(),
         )
@@ -143,8 +153,11 @@ def create_app(ui_port=None, host=None):
 
     @app.get("/console")
     def console_page():
+        settings = retry.get_settings()
         return render_template("console.html", job_id=request.args.get("job", ""),
-                               console_view=retry.get_settings()["console_view"])
+                               console_view=settings["console_view"],
+                               last_line=settings["console_last_line"],
+                               input_mode=settings["console_input"])
 
     @app.get("/credentials")
     def credentials_page():
@@ -262,6 +275,14 @@ def create_app(ui_port=None, host=None):
             return jsonify({"error": "This job isn't running (or no longer accepts input)."}), 400
         return jsonify({"ok": True})
 
+    @app.get("/api/jobs/<job_id>/log")
+    def job_log(job_id):
+        job = job_queue.get(job_id)
+        if not job:
+            return jsonify({"error": "not found"}), 404
+        tail = request.args.get("tail", type=int)
+        return _log_response(logtext.job_log(job, tail=tail), logtext.filename("download", job.service, job.title))
+
     @app.post("/api/jobs/start_queue")
     def start_queue():
         job_queue.start()
@@ -362,6 +383,13 @@ def create_app(ui_port=None, host=None):
             return jsonify({"error": "not found"}), 404
         p.cancel()
         return jsonify({"ok": True})
+
+    @app.get("/api/probe/<probe_id>/log")
+    def probe_log(probe_id):
+        p = probe.get(probe_id)
+        if not p:
+            return jsonify({"error": "This check is no longer known (the web UI was restarted)."}), 404
+        return _log_response(logtext.probe_log(p), logtext.filename("check", p.service, p.form.get("title")))
 
     # ---- api: credentials / cookies ----
 
