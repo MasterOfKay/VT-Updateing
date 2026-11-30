@@ -153,6 +153,45 @@ def reports_failure(line):
     return "DOWNLOAD FAILED" in line
 
 
+# dl.py's line for a title the service gave no tracks for. A service may do that on
+# purpose to skip one episode (Amazon without the asked codec), so only a run where
+# *every* title ended like this counts as failed - see Job.no_tracks.
+NO_TRACKS = " - No tracks returned!"
+
+# The service (or the proxy itself) turned the proxy's address down. A retry through
+# another server of the same country usually works.
+_PROXY_BLOCKED = re.compile(
+    r"Blacklisted IP|using a VPN or (?:a )?proxy|netflix\.com/proxy|ProxyError|"
+    r"Tunnel connection failed|Unable to connect to proxy|407 Proxy Authentication",
+    re.IGNORECASE)
+# BaseService.get_proxy's " + https://***@id69.proxy.nordvpn.com:89 (via NordVPN)".
+_PROXY_USED = re.compile(r" \+ \S*?@([\w.-]+?)(?::\d+)? \(via (?:NordVPN|SurfShark)\)")
+
+
+def reports_proxy_block(line):
+    return bool(_PROXY_BLOCKED.search(line))
+
+
+def proxy_server(line):
+    """The proxy server a "via NordVPN/SurfShark" line names: "id69" for NordVPN (what
+    its API's hostnames start with), the whole host name for SurfShark; else None."""
+    m = _PROXY_USED.search(strip_ansi(line))
+    if not m:
+        return None
+    host = m.group(1).lower()
+    return host.split(".")[0] if host.endswith(".proxy.nordvpn.com") else host
+
+
+def proxy_country(argv):
+    """The 2-letter country a job's --proxy picks a server in (VPN switch or a country
+    typed into --proxy), or None: a fixed proxy address or server can't be swapped."""
+    argv = list(argv or [])
+    for i, arg in enumerate(argv[:-1]):
+        if arg == "--proxy" and re.fullmatch(r"[a-zA-Z]{2}", argv[i + 1]):
+            return argv[i + 1].lower()
+    return None
+
+
 def wanted_start(wanted):
     """The first episode a -w value asks for, e.g. "S02E05-S03" -> (2, 5), "S04" -> (4, 1);
     None if it doesn't name one (empty, exclusions only, invalid)."""
