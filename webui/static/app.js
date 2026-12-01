@@ -1010,12 +1010,24 @@ const PROBE_MODE_WARNINGS = {
   Max: "HBO Max often has 1080p only on H.265, while H.264 can stop at 720p. Check H.265 or Both before you choose H.264.",
 };
 
+const CHECK_QUALITY_LABELS = {
+  Netflix: { 1080: "1080p with Widevine (-drm widevine)", 2160: "4K with PlayReady (-drm playready), also shows 1080p" },
+  Amazon: { 1080: "1080p (HD manifest)", 2160: "4K (UHD manifest, H.265 only), also shows 1080p" },
+};
+
 // Netflix gets its own controls (combinations + max quality); everything else the
 // H.265 / H.264 / both choice.
 function updateProbeModes() {
   const service = document.getElementById("service").value;
   document.getElementById("netflix-check").hidden = service !== "Netflix";
   document.getElementById("generic-check").hidden = service === "Netflix";
+  // Netflix and Amazon: 4K needs more (PlayReady keys, the UHD manifest), so the
+  // check starts at 1080p. 4K stays one choice away.
+  const labels = CHECK_QUALITY_LABELS[service];
+  document.getElementById("check-quality-field").hidden = !labels;
+  if (labels) {
+    document.querySelectorAll("#check-quality option").forEach((o) => { o.textContent = labels[o.value]; });
+  }
   const warn = document.getElementById("probe-mode-warning");
   warn.textContent = PROBE_MODE_WARNINGS[service] || "";
   warn.hidden = !PROBE_MODE_WARNINGS[service];
@@ -1034,6 +1046,7 @@ function startProbe(extra) {
     data.check_quality = document.getElementById("check-quality").value;
   } else {
     data.probe_mode = document.getElementById("probe-mode").value;
+    if (CHECK_QUALITY_LABELS[data.service]) data.check_quality = document.getElementById("check-quality").value;
   }
   // Checking a single variant afterwards stays on the episode the result is for.
   data.check_episode = extra.extend ? probeEpisode
@@ -1215,7 +1228,9 @@ function initialSelection(res) {
     }
     if (sel.range && !rangeOffered(res.matrix[codecName(sel.vcodec)] || {}, sel.range)) sel.range = null;
   }
-  if (res.quality) sel.drm = res.quality === "1080" ? "widevine" : "playready";
+  if (res.quality && document.getElementById("service").value === "Netflix") {
+    sel.drm = res.quality === "1080" ? "widevine" : "playready";
+  }
   return sel;
 }
 
@@ -1387,8 +1402,8 @@ function renderProbeResult() {
       ${current === "widevine"
         ? `<p class="hint ok">Widevine gets its keys from the CDM, so this always works, up to 1080p.</p>`
         : `<p class="hint warn">4K is still a work in progress. The tool can't get 4K keys by itself, so a PlayReady download
-            only works if the keys are already in your key vaults. For now, ask the owner of the program for the keys,
-            or use Widevine for 1080p.</p>
+            only works if the keys are already in your key vaults. For now, ask the owner of the program for the keys
+            and add them under <a href="/settings#vaults">Settings → Key vaults → Add keys</a>, or use Widevine for 1080p.</p>
           <div class="avail-chips">
             <button type="button" class="chip" data-check-keys="1"${ks && ks.status === "running" ? " disabled" : ""}>Check keys for this selection</button>
             ${keysLine}
@@ -1585,7 +1600,14 @@ function applyProbeSelection() {
     updateRangeGating();
     setField("opt_range_", probeSel.range || "");
   }
-  setField("opt_quality", probeSel.quality || "");
+  // Amazon only asks for its 4K (UHD) manifest with -q above 1080, so "Best" after a
+  // 4K check has to say so.
+  let quality = probeSel.quality || "";
+  if (!quality && document.getElementById("service").value === "Amazon" && probeResult.quality === "2160") {
+    const top = Math.max(0, ...probeResult.video.filter((v) => v.codec === "H.265").map((v) => v.height || 0));
+    if (probeSel.vcodec === "h265" && top > 1080) quality = String(top);
+  }
+  setField("opt_quality", quality);
 
   const langs = Object.keys(probeSel.audio).filter((l) => probeSel.audio[l].on);
   const keptAudio = keepUnoffered(preferredLangs.alang, Object.keys(probeSel.audio));

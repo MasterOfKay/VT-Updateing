@@ -263,6 +263,48 @@
     password: "Password", key: "API key",
   };
 
+  // Paste keys you got elsewhere into a saved vault, the way a download caches them.
+  function addKeysBox(saved) {
+    const usable = saved.filter((v) => v.from !== undefined);
+    if (!usable.length) {
+      return fieldset("Add keys", hint("Save a vault first, then keys can be added to it here."));
+    }
+    const firstLocal = usable.find((v) => v.type === "local") || usable[0];
+    const vault = select(usable.map((v) => ({ value: String(v.from), label: `${v.name || "No name"} (${VAULT_TYPES[v.type] || v.type})` })),
+      String(firstLocal.from));
+    const service = select([{ value: "", label: "Choose a service…" },
+      ...config.choices.services.map((s) => ({ value: s, label: s }))], "");
+    const title = text("", { placeholder: "e.g. 81789032" });
+    const keys = h("textarea", {
+      rows: 4, class: "mono", spellcheck: "false", autocomplete: "off",
+      placeholder: "KID:KEY, one per line",
+    });
+    const results = h("ul", { class: "vault-results", "aria-live": "polite" });
+    const save = h("button", { type: "submit", class: "primary" }, "Add keys");
+    const form = h("form", {
+      class: "add-keys",
+      onsubmit: (e) => {
+        e.preventDefault();
+        save.disabled = true;
+        results.replaceChildren(h("li", {}, "Adding…"));
+        postJson("/api/vaults/keys", { vault: vault.value, service: service.value, title: title.value, keys: keys.value })
+          .then((r) => {
+            results.replaceChildren(...r.results.map((k) =>
+              h("li", { class: k.ok ? "ok" : "err" }, h("code", {}, k.kid), ` ${k.message}`)));
+            if (r.results.every((k) => k.ok)) keys.value = "";
+          })
+          .catch((err) => results.replaceChildren(h("li", { class: "err" }, err.message)))
+          .finally(() => { save.disabled = false; });
+      },
+    },
+      field("Vault", vault), field("Service", service),
+      field("Title ID", title, { hint: "Optional. The ID from the link, saved next to the keys." }),
+      field("Keys", keys), save, results);
+    return fieldset("Add keys",
+      hint("Keys you got from someone else, for example for 4K. Downloads then find them here and skip the license request."),
+      form);
+  }
+
   SECTIONS.vaults = (data, choices) => {
     const vaults = cardList(data.key_vaults, (entry, card) => {
       const name = text(entry.name);
@@ -324,7 +366,7 @@
     return {
       nodes: [fieldset("Key vaults",
         hint("Where content keys are looked up and stored. Vaults are asked from top to bottom."), vaults.node)],
-      side: [fieldset("Do they open?", check, results)],
+      side: [fieldset("Do they open?", check, results), addKeysBox(data.key_vaults)],
       get: () => ({ key_vaults: vaults.get() }),
     };
   };
@@ -620,6 +662,8 @@
         if (e.target.closest(".save-bar")) return;
         // Choosing a service in an "add" picker changes nothing yet.
         if (e.target.closest(".inline")) return;
+        // "Add keys" saves on its own, not with the vinetrimmer.yml settings.
+        if (e.target.closest(".add-keys")) return;
         markDirty(box.dataset.config);
       };
       box.addEventListener("input", changed);

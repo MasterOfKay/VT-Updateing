@@ -44,14 +44,14 @@
           </div>
           <p id="probe-mode-warning" class="probe-warning" hidden></p>
 
+          <label class="field narrow" id="check-quality-field" hidden>
+            <span>Max quality to check</span>
+            <select id="check-quality">
+              <option value="1080" selected>1080p</option>
+              <option value="2160">4K, also shows 1080p</option>
+            </select>
+          </label>
           <div id="netflix-check" hidden>
-            <label class="field narrow">
-              <span>Max quality to check</span>
-              <select id="check-quality">
-                <option value="2160">4K with PlayReady (-drm playready), also shows 1080p</option>
-                <option value="1080">1080p with Widevine (-drm widevine)</option>
-              </select>
-            </label>
             <div class="field"><span>What to check. Netflix has a separate track list for every combination (for example,
               H.265 HDR10 doesn't include DV or SDR), so each tick means one login.</span></div>
             <table class="combo-grid">

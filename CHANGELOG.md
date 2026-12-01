@@ -8,6 +8,7 @@
 - Queue: "Clear Finished" now only removes downloads that are done. The new "Clear Failed & Cancelled" removes the failed and cancelled ones
 - Queue: movies no longer get a "Pin" button
 - Queue: "Edit" on a waiting, failed or cancelled download. Change the VPN (or own connection), codec, range, quality, episodes and audio/subtitle languages, with the new command shown before saving. A failed one's Retry then uses the new settings
+- Settings → Key vaults: "Add keys" saves keys you got elsewhere (KID:KEY, one per line, e.g. for Netflix 4K) into a saved vault for a service, with the title ID. Downloads then find them there. A KID that already has a different key is left alone
 
 ## V1.0.7.3
 - Downloads that got no tracks at all (e.g. Netflix "Blacklisted IP Address" through the VPN) now end as "failed" instead of "done". A show where only some episodes are skipped still ends as "done"

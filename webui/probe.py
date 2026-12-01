@@ -91,6 +91,9 @@ class Probe:
         self._done_runs = dict(base._done_runs) if base else {}  # (codec, range) -> status
         if base and not self.quality:
             self.quality = base.quality
+        # Amazon only lists its 4K (UHD) manifest when -q asks for more than 1080p.
+        if self.service == "Amazon" and self.quality == "2160" and not self.list_quality:
+            self.list_quality = "2160"
 
     def to_dict(self):
         return {

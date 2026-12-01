@@ -638,6 +638,13 @@ def create_app(ui_port=None, host=None):
     def check_vaults():
         return jsonify(config_editor.check_vaults())
 
+    @app.post("/api/vaults/keys")
+    def add_vault_keys():
+        try:
+            return jsonify(config_editor.add_keys(request.get_json(force=True, silent=True) or {}))
+        except ValueError as e:
+            return jsonify({"error": str(e)}), 400
+
     @app.get("/api/service-options/<service_name>")
     def service_option_list(service_name):
         info = services_info.get_service_options(service_name)
