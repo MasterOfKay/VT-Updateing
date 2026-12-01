@@ -1661,6 +1661,7 @@ function initQueuePage() {
   refreshPins();
   setInterval(refreshPins, 5000);
   document.getElementById("job-table-body").addEventListener("click", onJobTableClick);
+  initJobEdit();
   document.getElementById("pin-list").addEventListener("click", onPinAction);
   document.getElementById("pin-list").addEventListener("change", onPinAction);
   document.getElementById("btn-start-queue").addEventListener("click", () => {
@@ -1944,6 +1945,8 @@ function jobRowHtml(job) {
       ${job.pin_id ? `<span class="pin-badge" title="Part of a pinned show">pinned</span>`
         : job.kind === "movie" ? ""
         : `<button data-pin="${job.id}" title="Pin this show: check for new episodes from now on">Pin</button>`}
+      ${job.has_form && ["queued", "failed", "cancelled", "interrupted"].includes(job.status) && !job.retried_by
+        ? `<button data-edit="${job.id}" title="Change the VPN, codec, range, quality, episodes or languages">Edit</button>` : ""}
       ${job.status !== "running" ? `<button data-remove="${job.id}" title="Take it off the list (with its earlier tries). Downloaded files stay.">Remove</button>` : ""}
     </td>`;
 }
@@ -1953,6 +1956,8 @@ function onJobTableClick(e) {
   if (!btn) return;
   if (btn.dataset.cancel) {
     fetch(`/api/jobs/${btn.dataset.cancel}/cancel`, { method: "POST" }).then(refreshJobs);
+  } else if (btn.dataset.edit) {
+    openJobEdit(lastJobs.find((j) => j.id === btn.dataset.edit) || { id: btn.dataset.edit });
   } else if (btn.dataset.remove) {
     const job = lastJobs.find((j) => j.id === btn.dataset.remove) || { id: btn.dataset.remove, title: "this download" };
     removeJob(job).then(refreshJobs);
@@ -1971,6 +1976,95 @@ function onJobTableClick(e) {
       })
       .then(refreshJobs);
   }
+}
+
+/* Queue tab: Edit a waiting (or failed/cancelled) download's main options. The server
+   rebuilds the command from the changed form, so it's always a valid one. */
+let editJobId = null;
+let editPreviewTimer = null;
+
+function editValues() {
+  const val = (id) => document.getElementById(id).value;
+  const route = val("job-edit-route");
+  return {
+    vpn: !!route, vpn_country: route, vcodec: val("job-edit-vcodec"), range_: val("job-edit-range"),
+    quality: val("job-edit-quality"), wanted: val("job-edit-wanted"),
+    alang: val("job-edit-alang"), slang: val("job-edit-slang"),
+  };
+}
+
+function postJobEdit(preview) {
+  return fetch(`/api/jobs/${encodeURIComponent(editJobId)}/edit`, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ values: editValues(), preview }),
+  }).then(async (r) => {
+    const res = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(res.error || "Couldn't save (restart the web UI if it was just updated).");
+    return res;
+  });
+}
+
+function previewJobEdit() {
+  clearTimeout(editPreviewTimer);
+  editPreviewTimer = setTimeout(() => {
+    const msg = document.getElementById("job-edit-message");
+    postJobEdit(true)
+      .then((res) => { document.getElementById("job-edit-command").textContent = res.command; msg.textContent = ""; })
+      .catch((e) => say(msg, e.message, "err"));
+  }, 250);
+}
+
+function fillSelect(id, options, value) {
+  const el = document.getElementById(id);
+  el.innerHTML = options.map(([v, label]) =>
+    `<option value="${escapeHtml(v)}"${v === value ? " selected" : ""}>${escapeHtml(label)}</option>`).join("");
+}
+
+function openJobEdit(job) {
+  const dialog = document.getElementById("job-edit");
+  const msg = document.getElementById("job-edit-message");
+  fetch(`/api/jobs/${encodeURIComponent(job.id)}/edit`)
+    .then(async (r) => {
+      const res = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(res.error || "This download can't be edited.");
+      return res;
+    })
+    .then((res) => {
+      editJobId = job.id;
+      const v = res.values;
+      const countries = queueVpn && queueVpn.ready ? [...queueVpn.countries] : [];
+      const current = v.vpn ? v.vpn_country || "" : "";
+      if (current && !countries.some((c) => c.code === current)) countries.unshift({ code: current, name: countryName(current) });
+      fillSelect("job-edit-route", [["", "Own connection"], ...countries.map((c) => [c.code, `VPN: ${c.name}`])], current);
+      fillSelect("job-edit-vcodec", [["", "default"], ...res.choices.vcodec.map((c) => [c, c])], v.vcodec || "");
+      fillSelect("job-edit-range", [["", "default"], ...res.choices.range_.map((c) => [c, c])], v.range_ || "");
+      ["quality", "wanted", "alang", "slang"].forEach((k) => { document.getElementById(`job-edit-${k}`).value = v[k] || ""; });
+      document.getElementById("job-edit-wanted-field").hidden = job.kind === "movie" && !v.wanted;
+      document.getElementById("job-edit-name").textContent =
+        `${job.display_name || job.title || ""} · ${job.service || ""} · ${job.status || ""}`;
+      document.getElementById("job-edit-command").textContent = res.command;
+      msg.textContent = "";
+      dialog.showModal();
+    })
+    .catch((e) => alert(e.message));
+}
+
+function initJobEdit() {
+  const dialog = document.getElementById("job-edit");
+  if (!dialog) return;
+  const form = document.getElementById("job-edit-form");
+  form.addEventListener("input", previewJobEdit);
+  form.addEventListener("change", previewJobEdit);
+  dialog.querySelectorAll("[data-edit-close]").forEach((b) => b.addEventListener("click", () => dialog.close()));
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const save = document.getElementById("job-edit-save");
+    save.disabled = true;
+    postJobEdit(false)
+      .then(() => { dialog.close(); refreshJobs(); })
+      .catch((err) => say(document.getElementById("job-edit-message"), err.message, "err"))
+      .finally(() => { save.disabled = false; });
+  });
 }
 
 let lastJobs = [];  // the newest /api/jobs answer (Queue and Console pages)
