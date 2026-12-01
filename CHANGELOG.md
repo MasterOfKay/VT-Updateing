@@ -1,5 +1,8 @@
 # Changelog
 
+## V1.0.7.6
+- Python 3.14 and 3.15 work. lxml, cffi and a few other packages are updated, because their old versions had nothing ready-made for the new Python and failed to install. Run `poetry install` after updating
+
 ## V1.0.7.4
 - Queue and Console: a "Movie" or "Show" badge on every download (known once it reaches its first title, or right away when episodes were picked)
 - Console: "Start Queue" and "Pause after current" at the top, always there (like on the Queue tab), with how many downloads wait
