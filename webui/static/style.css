@@ -74,7 +74,6 @@ h1 { font-size: 22px; margin: 0 0 16px; }
 h2 { font-size: 17px; margin: 0 0 12px; }
 .page-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
 .page-head h1, .page-head .view-switch { margin: 0; }
-.console-start-queue { margin-left: auto; }
 
 /* ---------- Boxes ---------- */
 fieldset {
@@ -274,6 +273,14 @@ pre {
 .via-vpn .route-end { border-color: var(--vpn); }
 .route-badge { display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 999px; color: var(--vpn); border: 1px solid var(--vpn); white-space: nowrap; vertical-align: middle; }
 .job-route { margin-top: 6px; }
+/* Movie / Show: filled, so it doesn't read as one more outlined route badge. */
+.kind-badge { display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 4px;
+  white-space: nowrap; vertical-align: middle; }
+.kind-movie { background: #3a2f4d; color: #cdb4ff; }
+.kind-show { background: #2a3a2c; color: #9fd8a4; }
+#job-kind:empty { display: none; }
+.console-queue { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-left: auto; }
+.console-queue .hint { margin: 0; }
 
 /* ---------- Progress ---------- */
 .progress-panel {

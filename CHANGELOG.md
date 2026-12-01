@@ -1,5 +1,13 @@
 # Changelog
 
+## V1.0.7.4
+- Queue and Console: a "Movie" or "Show" badge on every download (known once it reaches its first title, or right away when episodes were picked)
+- Console: "Start Queue" and "Pause after current" at the top, always there (like on the Queue tab), with how many downloads wait
+- Console: a running movie has "Pause queue after this movie" (shows keep "Stop after this episode"), and "Keep going" takes it back
+- Queue and Console: every download that isn't running has a "Remove" button. It also removes the failed tries before it, so a download that was retried many times disappears in one go. Downloaded files are not touched
+- Queue: "Clear Finished" now only removes downloads that are done. The new "Clear Failed & Cancelled" removes the failed and cancelled ones
+- Queue: movies no longer get a "Pin" button
+
 ## V1.0.7.3
 - Downloads that got no tracks at all (e.g. Netflix "Blacklisted IP Address" through the VPN) now end as "failed" instead of "done". A show where only some episodes are skipped still ends as "done"
 - VPN: when the service blocks the VPN/proxy server, the download is tried again right away with another server of the same country (up to 3 servers, with or without auto retry). Needs the updated `vinetrimmer/services/BaseService.py` (NordVPN and SurfShark)

@@ -4,7 +4,11 @@
 <div class="console-page view-{{ console_view }}" id="console-page" data-view="{{ console_view }}">
   <div class="page-head">
     <h1>Console</h1>
-    <button type="button" id="console-start-queue" class="primary console-start-queue" hidden>Start Queue</button>
+    <div class="console-queue" role="group" aria-label="Queue">
+      <span id="console-queue-state" class="hint"></span>
+      <button type="button" id="console-start-queue" class="primary">Start Queue</button>
+      <button type="button" id="console-pause-queue" title="The current download finishes; the next one waits until Start Queue">Pause after current</button>
+    </div>
     <div class="view-switch" role="group" aria-label="What to show">
       <button type="button" data-view="bars">Download progress</button>
       <button type="button" data-view="cli">CLI</button>
@@ -24,6 +28,7 @@
         <div class="job-header-main">
           <div class="job-header-title">
             <span id="job-name" class="job-name"></span>
+            <span id="job-kind"></span>
             <span id="job-status" class="status"></span>
             <span id="job-route" class="route-badge" hidden></span>
           </div>
