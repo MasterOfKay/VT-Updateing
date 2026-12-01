@@ -500,6 +500,10 @@ def dl(ctx, profile, cdm, tag, *_, **__):
     device_name = device.get_name() if "sl3000" in device.get_name() or "sl2000" in device.get_name() else device.system_id
     log.info(f" + Loaded {device.__class__.__name__}: {device_name} (L{device.security_level})")
     cdm = Cdm_PR.from_device(device) if "sl3000" in device.get_name()  or "sl2000" in device.get_name() else Cdm(device)
+    if isinstance(cdm, Cdm_PR):
+        # The program and the services tell the CDMs apart by cdm.device (its class name and
+        # .type). pyplayready's Cdm has no such attribute, so it gets one here.
+        cdm.device = type("PLAYREADY", (object,), {"type": LocalDevice.Types.PLAYREADY})()
 
     if profile:
         cookies = get_cookie_jar(service, profile)

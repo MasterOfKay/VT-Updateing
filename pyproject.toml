@@ -9,8 +9,10 @@ description = 'Playready and Widevine DRM downloader and decrypter'
 authors = []
 
 [tool.poetry.dependencies]
-subby = {path = "./scripts/subby", develop = true}
-pyplayready = {path = "./scripts/pyplayready-0.6.0", develop = true}	
+# Subtitle conversion. Not on PyPI in a current version, so straight from its GitHub tag.
+subby = {git = "https://github.com/vevv/subby.git", tag = "0.5.0"}
+# PlayReady CDM.
+pyplayready = "0.8.5"
 # yt-dlp (below) needs Python 3.11 or newer.
 python = ">=3.11,<4.0"
 appdirs = "^1.4.4"
@@ -21,7 +23,7 @@ cffi = ">=1.16.0,<3"
 coloredlogs = "^15.0"
 construct = "2.8.8"
 crccheck = "^1.0"
-cryptography = "^43.0.3"
+cryptography = ">=45.0.6,<46"
 curl_cffi = "^0.7.0"
 ecpy = "^1.2.5"
 flask = "^3.0.0"
@@ -50,7 +52,7 @@ pymediainfo = "^5.0.3"
 PyMySQL = { extras = ["rsa"], version = "^1.0.2" }
 pysubs2 = "^1.6.1"
 PyYAML = "^6.0.1"
-requests = { extras = ["socks"], version = "2.28.0" }
+requests = { extras = ["socks"], version = "^2.32.3" }
 rich = "^13.7.0"
 ruamel-yaml = "^0.18.10"
 tldextract = "^3.1.0"
