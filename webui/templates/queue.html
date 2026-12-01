@@ -24,4 +24,35 @@
   </thead>
   <tbody id="job-table-body"></tbody>
 </table>
+
+<dialog id="job-edit" class="folder-dialog job-edit" aria-labelledby="job-edit-title">
+  <form method="dialog" id="job-edit-form" class="job-edit-form">
+    <button type="button" class="dialog-close" data-edit-close aria-label="Close">&times;</button>
+    <h2 id="job-edit-title">Edit download</h2>
+    <p class="hint" id="job-edit-name"></p>
+    <div class="job-edit-grid">
+      <label class="field"><span>Route</span>
+        <select name="route" id="job-edit-route"></select></label>
+      <label class="field"><span>Codec (-v)</span>
+        <select name="vcodec" id="job-edit-vcodec"></select></label>
+      <label class="field"><span>Range (-r)</span>
+        <select name="range_" id="job-edit-range"></select></label>
+      <label class="field"><span>Quality (-q)</span>
+        <input type="text" name="quality" id="job-edit-quality" placeholder="best available"></label>
+      <label class="field" id="job-edit-wanted-field"><span>Episodes (-w)</span>
+        <input type="text" name="wanted" id="job-edit-wanted" placeholder="all"></label>
+      <label class="field"><span>Audio languages (-al)</span>
+        <input type="text" name="alang" id="job-edit-alang" placeholder="orig"></label>
+      <label class="field"><span>Subtitle languages (-sl)</span>
+        <input type="text" name="slang" id="job-edit-slang" placeholder="all"></label>
+    </div>
+    <p class="hint">New command</p>
+    <pre id="job-edit-command" class="command-line"></pre>
+    <p id="job-edit-message" class="message"></p>
+    <div class="actions">
+      <button type="submit" class="primary" id="job-edit-save">Save</button>
+      <button type="button" data-edit-close>Cancel</button>
+    </div>
+  </form>
+</dialog>
 {% endblock %}

@@ -305,6 +305,30 @@ def create_app(ui_port=None, host=None):
     def clear_failed():
         return jsonify({"ok": True, "removed": job_queue.clear_failed()})
 
+    @app.get("/api/jobs/<job_id>/edit")
+    def job_edit_values(job_id):
+        job = job_queue.get(job_id)
+        if not job:
+            return jsonify({"error": "not found"}), 404
+        if job.form is None:
+            return jsonify({"error": "This download was added without the form (e.g. through the API), "
+                                     "so it can't be edited here."}), 400
+        options = {o["key"]: o for o in command_builder.GLOBAL_OPTIONS}
+        return jsonify({
+            "values": {k: job.form.get(k) for k in job_queue.EDITABLE},
+            "choices": {k: options[k]["choices"] for k in ("vcodec", "range_")},
+            "command": job.command,
+        })
+
+    @app.post("/api/jobs/<job_id>/edit")
+    def job_edit(job_id):
+        data = request.get_json(force=True, silent=True) or {}
+        try:
+            job, command = job_queue.edit(job_id, data.get("values") or {}, preview=bool(data.get("preview")))
+        except command_builder.CommandError as e:
+            return jsonify({"error": str(e)}), 400
+        return jsonify({"ok": True, "command": command})
+
     @app.post("/api/jobs/<job_id>/remove")
     def remove_job(job_id):
         removed = job_queue.remove(job_id)

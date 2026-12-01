@@ -127,6 +127,7 @@ class Job:
             "continuation": self.continuation,
             "pin_id": self.pin_id,
             "vpn": command_builder.vpn_of(self.form),
+            "has_form": self.form is not None,  # the Queue tab's Edit needs it
             "kind": self.kind or ("show" if self.current_episode or self.last_season
                                   or (self.form or {}).get("wanted") else None),
         }
@@ -600,6 +601,49 @@ class JobQueue:
             job.close_subscribers()
         self._save()
         return len(dropped)
+
+    # What the Queue tab's Edit dialog may change. Everything else stays as it was.
+    EDITABLE = ("vpn", "vpn_country", "vcodec", "range_", "quality", "wanted", "alang", "slang")
+
+    def edit(self, job_id, changes, preview=False):
+        """Change a waiting (or failed/cancelled, not yet retried) download's options.
+        Returns (job, new command); raises command_builder.CommandError if it can't."""
+        job = self._jobs.get(job_id)
+        if not job:
+            raise command_builder.CommandError("This download is gone.")
+        if job.form is None:
+            raise command_builder.CommandError("This download was added without the form (e.g. through the API), "
+                                               "so it can't be edited here.")
+        if job.status not in ("queued", "failed", "cancelled", "interrupted") or job.retried_by:
+            raise command_builder.CommandError("Only a waiting, failed or cancelled download can be edited.")
+        choices = {o["key"]: o["choices"] for o in command_builder.GLOBAL_OPTIONS if o["kind"] == "choice"}
+        form = dict(job.form)
+        for key in self.EDITABLE:
+            if key not in changes:
+                continue
+            value = changes[key]
+            if key == "vpn":
+                form["vpn"] = bool(value)
+                continue
+            value = str(value or "").strip()
+            if key in choices and value and value not in choices[key]:
+                raise command_builder.CommandError(f"\"{value}\" isn't a valid value for {key.rstrip('_')}.")
+            form[key] = value
+        if not form.get("vpn"):
+            form.pop("vpn_country", None)
+        from . import services_info  # lazy: see retry()
+        info = services_info.get_service_options(job.service)
+        argv = command_builder.build_argv(form, job.service, info["options"] if info else [])
+        command = command_builder.format_command(argv)
+        if preview:
+            return job, command
+        with self._lock:
+            if job.status not in ("queued", "failed", "cancelled", "interrupted") or job.retried_by:
+                raise command_builder.CommandError("It just started (or was retried), so it can't be edited anymore.")
+            job.form, job.argv, job.command = form, argv, command
+        job.append_output(f"[webui] Edited. New command: {command}\n")
+        self._save()
+        return job, command
 
     def remove(self, job_id):
         """Take a job off the list - with the earlier attempts it retried. A running
