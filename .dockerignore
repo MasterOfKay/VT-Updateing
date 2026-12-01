@@ -9,8 +9,6 @@
 !docker
 !webui
 !vinetrimmer
-!scripts/subby
-!scripts/pyplayready-0.6.0
 
 vinetrimmer/vinetrimmer.yml
 vinetrimmer/vinetrimmer-template.yml

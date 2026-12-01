@@ -70,8 +70,6 @@ RUN apt-get update \
 RUN pip install --no-cache-dir "poetry==2.4.1" && python -m venv /opt/venv
 WORKDIR /app
 COPY pyproject.toml poetry.lock ./
-COPY scripts/subby scripts/subby
-COPY scripts/pyplayready-0.6.0 scripts/pyplayready-0.6.0
 RUN VIRTUAL_ENV=/opt/venv PATH=/opt/venv/bin:$PATH \
     poetry install --only main --no-root --no-interaction
 
@@ -86,8 +84,6 @@ COPY --from=tools /out/bin/ /usr/local/bin/
 COPY --from=tools /out/linux-binaries/ /app/linux-binaries/
 COPY --from=av1tools /out/ /usr/local/bin/
 COPY --from=deps /opt/venv /opt/venv
-COPY scripts/subby scripts/subby
-COPY scripts/pyplayready-0.6.0 scripts/pyplayready-0.6.0
 COPY vinetrimmer vinetrimmer
 COPY webui webui
 COPY assets assets

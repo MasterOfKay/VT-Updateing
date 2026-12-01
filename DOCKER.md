@@ -6,9 +6,7 @@ Runs the web UI (and its downloads) on any system with Docker: Windows, Linux, o
 ## What you need
 
 - Docker Desktop, or Docker Engine with Compose.
-- A **complete installation folder**: besides what's in the repository it needs
-  `scripts/subby`, `scripts/pyplayready-0.6.0` (to build) and `vinetrimmer/services`
-  (at the first start).
+- The installation folder, plus your `vinetrimmer/services` (needed at the first start).
 
 ## Start
 

@@ -1496,7 +1496,7 @@ class TextTrack(Track):
                 line.content = re.sub(subby_regex.TAGS, "", line.content).strip()
             srt = SubRipFile([line for line in srt if line.content])
             srt.clean_indexes()
-            srt.save(Path(save_path))
+            srt.save(Path(save_path), encoding="utf-8-sig")
             codec = "srt"
 
         # Already in the wanted format, so only the extension needs correcting. Most
@@ -1515,7 +1515,8 @@ class TextTrack(Track):
         if desired_format == "srt" and codec not in ("ass", "ssa"):
             # pycaption's converters, which also run the common issues fixer, but they
             # cannot read ASS/SSA at all - those go through pysubs2 below instead
-            self.convert_to_srt(data, codec).save(Path(new_save_path))
+            # utf-8-sig (with BOM) as subby saved it before 0.5.0, so the files stay the same
+            self.convert_to_srt(data, codec).save(Path(new_save_path), encoding="utf-8-sig")
         else:
             if codec in VTT_CODECS:
                 # Segmented WebVTT arrives as its segments concatenated, which leaves a

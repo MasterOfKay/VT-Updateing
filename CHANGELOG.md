@@ -1,5 +1,11 @@
 # Changelog
 
+## V1.0.7.7
+- The `scripts` folder is no longer needed to install. subby (subtitles) and pyplayready (PlayReady) now install by themselves with `poetry install` / `install.bat`, so a fresh download from GitHub works. Run `poetry install` after updating
+- subby is updated to 0.5.0 (works with Python 3.15). Subtitles come out the same as before
+- pyplayready is updated to 0.8.5, and with it cryptography to 45 and requests to 2.34
+- Docker: the image no longer needs `scripts`. Needs one `docker compose up -d --build`
+
 ## V1.0.7.6
 - Python 3.14 and 3.15 work. lxml, cffi and a few other packages are updated, because their old versions had nothing ready-made for the new Python and failed to install. Run `poetry install` after updating
 
