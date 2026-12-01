@@ -299,8 +299,18 @@ def create_app(ui_port=None, host=None):
 
     @app.post("/api/jobs/clear_finished")
     def clear_finished():
-        job_queue.clear_finished()
-        return jsonify({"ok": True})
+        return jsonify({"ok": True, "removed": job_queue.clear_finished()})
+
+    @app.post("/api/jobs/clear_failed")
+    def clear_failed():
+        return jsonify({"ok": True, "removed": job_queue.clear_failed()})
+
+    @app.post("/api/jobs/<job_id>/remove")
+    def remove_job(job_id):
+        removed = job_queue.remove(job_id)
+        if not removed:
+            return jsonify({"error": "A running download can't be removed. Cancel it first."}), 400
+        return jsonify({"ok": True, "removed": removed})
 
     @app.get("/api/jobs/<job_id>/stream")
     def stream_job(job_id):

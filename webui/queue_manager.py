@@ -91,6 +91,7 @@ class Job:
     # Proxy servers that were turned down for this download ("id69", ...): a proxy
     # retry asks vinetrimmer for another server of the country (VT_PROXY_AVOID).
     avoid_proxies: list = field(default_factory=list)
+    kind: Optional[str] = None  # "movie" / "show", once known (see _track_name)
     _live: bool = field(default=False, repr=False, compare=False)
     process: object = field(default=None, repr=False, compare=False)
     _subscribers: list = field(default_factory=list, repr=False, compare=False)
@@ -126,6 +127,8 @@ class Job:
             "continuation": self.continuation,
             "pin_id": self.pin_id,
             "vpn": command_builder.vpn_of(self.form),
+            "kind": self.kind or ("show" if self.current_episode or self.last_season
+                                  or (self.form or {}).get("wanted") else None),
         }
 
     # Fields written to queue_state.json (see queue_store.py). Logs aren't saved -
@@ -135,7 +138,7 @@ class Job:
         "finished_at", "returncode", "form", "attempt", "retry_of", "retried_by",
         "resume_point", "auto_streak", "current_episode", "last_season", "episodes", "temp_dir", "temp_before",
         "display_name", "display_year", "poster", "poster_checked", "continuation", "pin_id",
-        "avoid_proxies",
+        "avoid_proxies", "kind",
     )
 
     def to_state(self):
@@ -551,6 +554,7 @@ class JobQueue:
                 display_name=job.display_name, display_year=job.display_year, poster=job.poster,
                 pin_id=job.pin_id,
                 avoid_proxies=list(avoid_proxies if avoid_proxies is not None else job.avoid_proxies or []),
+                kind=job.kind,
             )
             job.retried_by = new_job.id
         self._save()  # again: the original now has retried_by, so it's dropped from the file
@@ -568,14 +572,64 @@ class JobQueue:
             self.start()
         return new_job
 
-    def clear_finished(self):
-        with self._lock:
-            keep = [jid for jid in self._order if self._jobs[jid].status in ("queued", "running")]
-            for jid in self._order:
-                if jid not in keep:
-                    del self._jobs[jid]
-            self._order = keep
+    def _chain(self, job_id):
+        """job_id and the earlier attempts it retried (retry_of, retry_of's retry_of...).
+        Call with self._lock held."""
+        ids = []
+        while job_id and job_id in self._jobs and job_id not in ids:
+            ids.append(job_id)
+            job_id = self._jobs[job_id].retry_of
+        return ids
+
+    def _drop(self, ids):
+        """Take jobs out of the list (and the run order). Call with self._lock held;
+        returns the dropped jobs, whose subscribers the caller closes."""
+        ids = set(ids)
+        dropped = [self._jobs.pop(jid) for jid in ids if jid in self._jobs]
+        self._order = [jid for jid in self._order if jid not in ids]
+        for jid in ids:
+            if jid in self._pending:
+                self._pending.remove(jid)
+        for job in self._jobs.values():
+            if job.retry_of in ids:
+                job.retry_of = None
+        return dropped
+
+    def _finish_drop(self, dropped):
+        for job in dropped:
+            job.close_subscribers()
         self._save()
+        return len(dropped)
+
+    def remove(self, job_id):
+        """Take a job off the list - with the earlier attempts it retried. A running
+        one can't be (cancel it first). Returns how many jobs were removed."""
+        with self._lock:
+            job = self._jobs.get(job_id)
+            if not job or job.status == "running":
+                return 0
+            dropped = self._drop(self._chain(job_id))
+        return self._finish_drop(dropped)
+
+    def _clear(self, statuses):
+        """Remove every job in one of these states that wasn't retried (what the Queue
+        table lists), with its earlier attempts."""
+        with self._lock:
+            ids = []
+            for jid in list(self._order):
+                job = self._jobs[jid]
+                if job.status in statuses and not (job.retried_by and job.retried_by in self._jobs):
+                    ids += self._chain(jid)
+            dropped = self._drop(ids)
+        return self._finish_drop(dropped)
+
+    def clear_finished(self):
+        """Done downloads (and the failed tries before their successful one)."""
+        return self._clear(("done",))
+
+    def clear_failed(self):
+        """Failed, cancelled and interrupted downloads."""
+        return self._clear(("failed", "cancelled", "interrupted"))
 
     def _run_worker(self):
         while True:
@@ -815,6 +869,12 @@ class JobQueue:
     def _track_name(self, job, line):
         """The show/movie name (and a movie's year) as vinetrimmer reports it, for
         jobs added without an availability check - then a poster, if enabled."""
+        if "Getting tracks for " in line and not job.kind:
+            clean = retry.strip_ansi(line)
+            job.kind = ("show" if retry._EPISODE.search(clean) else
+                        "movie" if self._MOVIE_LINE.search(clean) else None)
+            if job.kind:
+                self._save()
         if "Poster: http" in line and not job.poster:
             m = self._POSTER_LINE.search(retry.strip_ansi(line))
             if m:

@@ -346,6 +346,21 @@ function routeBadge(code) {
   return `<span class="route-badge" title="Goes through the VPN">VPN ${escapeHtml(countryName(code))}</span>`;
 }
 
+// "Movie" / "Show" - known once the download reached its first title (or from -w).
+function kindBadge(kind) {
+  if (kind !== "movie" && kind !== "show") return "";
+  return `<span class="kind-badge kind-${kind}">${kind === "movie" ? "Movie" : "Show"}</span>`;
+}
+
+// Remove a download from the list (with its earlier tries). Downloaded files stay.
+function removeJob(job) {
+  const tries = job.attempt > 1 ? ` and its ${job.attempt - 1} earlier ${job.attempt > 2 ? "tries" : "try"}` : "";
+  if (!confirm(`Remove "${job.display_name || job.title}"${tries} from the list? Downloaded files are not touched.`)) {
+    return Promise.resolve(false);
+  }
+  return jobAction(job.id, "remove").then(() => true).catch((err) => { alert(err.message); return false; });
+}
+
 // The Download page remembers the switch for every service, so Netflix can stay on
 // Indonesia while Disney+ keeps using the normal connection.
 const VPN_MEMORY_KEY = "vt-vpn";
@@ -1666,6 +1681,13 @@ function initQueuePage() {
   document.getElementById("btn-clear-finished").addEventListener("click", () => {
     fetch("/api/jobs/clear_finished", { method: "POST" }).then(refreshJobs);
   });
+  const clearFailed = document.getElementById("btn-clear-failed");
+  if (clearFailed) {
+    clearFailed.addEventListener("click", () => {
+      if (!confirm("Remove all failed and cancelled downloads from the list? You can't retry them afterwards.")) return;
+      fetch("/api/jobs/clear_failed", { method: "POST" }).then(refreshJobs);
+    });
+  }
 }
 
 const QUEUE_STATE_TEXT = {
@@ -1678,6 +1700,7 @@ const QUEUE_STATE_TEXT = {
 function showQueueState(s) {
   const el = document.getElementById("queue-state");
   const pauseBtn = document.getElementById("btn-pause-queue");
+  if (s && s.state) lastQueueState = s;
   if (!el || !s || !s.state) return;
   const text = (QUEUE_STATE_TEXT[s.state] || (() => ""))(s.pending);
   el.innerHTML = text;
@@ -1874,10 +1897,11 @@ function renderJobTitle(job) {
   const poster = job.poster
     ? `<img class="job-thumb" src="${escapeHtml(job.poster)}" alt="" loading="lazy">`
     : `<div class="job-thumb job-thumb-empty"></div>`;
+  const kind = kindBadge(job.kind);
   const name = job.display_name
-    ? `<div class="job-title-name">${escapeHtml(job.display_name)}${job.display_year ? ` <span class="job-year">(${job.display_year})</span>` : ""}</div>
+    ? `<div class="job-title-name">${escapeHtml(job.display_name)}${job.display_year ? ` <span class="job-year">(${job.display_year})</span>` : ""} ${kind}</div>
        <div class="job-title-url">${escapeHtml(job.title || "")}</div>`
-    : `<div class="job-title-name job-title-plain">${escapeHtml(job.title || "")}</div>`;
+    : `<div class="job-title-name job-title-plain">${escapeHtml(job.title || "")} ${kind}</div>`;
   return `<div class="job-title">${poster}<div class="job-title-text">${name}</div></div>`;
 }
 
@@ -1903,6 +1927,8 @@ function jobRowHtml(job) {
         ? `<div class="hint">before ${escapeHtml(job.current_episode)}</div>`
         : job.status === "running" && job.stop_requested
           ? `<div class="hint">stops after this episode</div>`
+          : job.status === "running" && lastQueueState && lastQueueState.state === "pausing"
+            ? `<div class="hint">queue pauses after this ${job.kind === "movie" ? "movie" : "download"}</div>`
           : job.status === "running" && job.current_episode
             ? `<div class="hint">${escapeHtml(job.current_episode)}${eps}</div>` : "";
   return `
@@ -1916,7 +1942,9 @@ function jobRowHtml(job) {
       ${retryable ? `<button data-retry="${job.id}">Retry</button>` : ""}
       ${continuable ? `<button data-continue="${job.id}" class="primary">Continue</button>` : ""}
       ${job.pin_id ? `<span class="pin-badge" title="Part of a pinned show">pinned</span>`
+        : job.kind === "movie" ? ""
         : `<button data-pin="${job.id}" title="Pin this show: check for new episodes from now on">Pin</button>`}
+      ${job.status !== "running" ? `<button data-remove="${job.id}" title="Take it off the list (with its earlier tries). Downloaded files stay.">Remove</button>` : ""}
     </td>`;
 }
 
@@ -1925,6 +1953,9 @@ function onJobTableClick(e) {
   if (!btn) return;
   if (btn.dataset.cancel) {
     fetch(`/api/jobs/${btn.dataset.cancel}/cancel`, { method: "POST" }).then(refreshJobs);
+  } else if (btn.dataset.remove) {
+    const job = lastJobs.find((j) => j.id === btn.dataset.remove) || { id: btn.dataset.remove, title: "this download" };
+    removeJob(job).then(refreshJobs);
   } else if (btn.dataset.pin) {
     btn.disabled = true;
     pinJob(btn.dataset.pin).then(() => { refreshJobs(); refreshPins(); });
@@ -1942,6 +1973,9 @@ function onJobTableClick(e) {
   }
 }
 
+let lastJobs = [];  // the newest /api/jobs answer (Queue and Console pages)
+let lastQueueState = null;  // the newest /api/queue/state answer
+
 function refreshJobs() {
   refreshQueueState();
   const body = document.getElementById("job-table-body");
@@ -1949,6 +1983,7 @@ function refreshJobs() {
   fetch("/api/jobs")
     .then((r) => r.json())
     .then((jobs) => {
+      lastJobs = jobs;
       if (userIsInside(body)) return;  // selecting/copying: try again next round
       const existing = new Map([...body.children].map((tr) => [tr.dataset.id, tr]));
       orderJobsForTable(jobs).forEach((job, i) => {
@@ -1978,14 +2013,12 @@ function initConsolePage() {
     e.preventDefault();
     sendConsoleInput();
   });
-  const startBtn = document.getElementById("console-start-queue");
-  startBtn.addEventListener("click", () => {
-    startBtn.disabled = true;
-    fetch("/api/jobs/start_queue", { method: "POST" })
-      .finally(() => {
-        startBtn.disabled = false;
-        refreshJobList();
-      });
+  [["console-start-queue", "start_queue"], ["console-pause-queue", "pause_queue"]].forEach(([id, action]) => {
+    const btn = document.getElementById(id);
+    btn.addEventListener("click", () => {
+      btn.disabled = true;
+      fetch(`/api/jobs/${action}`, { method: "POST" }).finally(() => refreshJobList());
+    });
   });
   // "Only when asked" mode: an emptied box hides again once it loses focus.
   document.getElementById("console-input").addEventListener("blur", () => {
@@ -2022,18 +2055,30 @@ function renderJobActions(job) {
     html = `<button type="button" data-job-action="stop_after_episode"
       title="${escapeHtml(job.current_episode)} is finished (downloaded, muxed, moved), then the download stops and the queue pauses">
       Stop after this episode</button>`;
+  } else if (job.status === "running" && lastQueueState && lastQueueState.state === "pausing") {
+    // A movie (or a show before its first episode): the queue pauses after it.
+    html = `<span class="job-action-note">The queue pauses after this ${job.kind === "movie" ? "movie" : "download"}.</span>
+      <button type="button" data-job-action="queue-start">Keep going</button>`;
+  } else if (job.status === "running") {
+    const what = job.kind === "movie" ? "movie" : "download";
+    html = `<button type="button" data-job-action="queue-pause"
+      title="This ${what} finishes normally, then the queue pauses until Start Queue">Pause queue after this ${what}</button>`;
   } else if (job.status === "stopped" && !job.retried_by) {
     html = `<span class="job-action-note">Stopped${job.current_episode ? ` before ${escapeHtml(job.current_episode)}` : ""}.</span>
       <button type="button" class="primary" data-job-action="continue">Continue${job.current_episode ? ` from ${escapeHtml(job.current_episode)}` : ""}</button>`;
   }
   html += job.pin_id ? `<span class="pin-badge">pinned show</span>`
-    : (job.current_episode || job.status === "queued") ? `<button type="button" data-job-action="pin">Pin show</button>` : "";
+    : job.kind !== "movie" && (job.current_episode || job.status === "queued") ? `<button type="button" data-job-action="pin">Pin show</button>` : "";
   if (job.status !== "queued") {
     const errorLog = document.getElementById("job-error-log");
     const shown = errorLog && !errorLog.hidden && errorLog.dataset.job === job.id;
     html += `${job.status === "failed" ? `<button type="button" data-job-action="log-show">${shown ? "Hide error log" : "Show error log"}</button>` : ""}
       <a class="button-link" href="/api/jobs/${encodeURIComponent(job.id)}/log?download=1" download
         title="Save the whole log as a text file, to send to someone who helps you. Emails, passwords and your user folder are taken out.">Download log</a>`;
+  }
+  if (job.status !== "running") {
+    html += `<button type="button" data-job-action="remove"
+      title="Take it off the list (with its earlier tries). Downloaded files stay.">Remove</button>`;
   }
   box.dataset.job = job.id;
   if (box.dataset.html !== html) {  // don't rebuild (and lose a hover/click) every poll
@@ -2082,9 +2127,24 @@ function initJobActions() {
       toggleErrorLog(box.dataset.job).catch((err) => alert(err.message)).finally(() => refreshJobList());
       return;
     }
+    if (action === "remove") {
+      const job = lastJobs.find((j) => j.id === box.dataset.job) || { id: box.dataset.job, title: "this download" };
+      removeJob(job).then((removed) => {
+        if (!removed) return;
+        followRunning = true;  // the shown job is gone: show what runs (or the newest)
+        selectedJobId = "";
+        refreshJobList();
+      });
+      return;
+    }
     btn.disabled = true;
     if (action === "pin") {
       pinJob(box.dataset.job).then(() => refreshJobList());
+      return;
+    }
+    if (action === "queue-pause" || action === "queue-start") {
+      fetch(`/api/jobs/${action === "queue-pause" ? "pause_queue" : "start_queue"}`, { method: "POST" })
+        .finally(() => refreshJobList());
       return;
     }
     jobAction(box.dataset.job, action)
@@ -2160,6 +2220,8 @@ function updateJobHeader(job) {
   const status = document.getElementById("job-status");
   status.textContent = job.status;
   status.className = `status status-${job.status}`;
+  const kind = document.getElementById("job-kind");
+  if (kind) setHtmlIfChanged(kind, kindBadge(job.kind));
   const sub = [job.service, job.current_episode, job.display_name ? job.title : null].filter(Boolean);
   document.getElementById("job-sub").textContent = sub.join(" · ");
   const progress = episodeProgress(job);
@@ -2202,7 +2264,7 @@ function renderJobList(jobs) {
       <span class="rail-text">
         <span class="rail-title">${escapeHtml(j.display_name || j.title || "")}</span>
         <span class="rail-sub">${escapeHtml((j.service || "?") + episode)}</span>
-        <span class="rail-tags"><span class="status status-${j.status}">${j.status}</span>${j.vpn ? routeBadge(j.vpn) : ""}</span>
+        <span class="rail-tags"><span class="status status-${j.status}">${j.status}</span>${kindBadge(j.kind)}${j.vpn ? routeBadge(j.vpn) : ""}</span>
       </span>
     </button>`;
   }).join(""));
@@ -2212,26 +2274,35 @@ function renderJobList(jobs) {
   }
 }
 
-// Console's Start Queue button: only there while the queue is paused (or pausing)
-// with downloads waiting - the same as the Queue tab's button.
+// Console's queue buttons, like the Queue tab's: Start Queue while it isn't running
+// (or is about to pause), Pause after current while it runs.
+const CONSOLE_QUEUE_TEXT = {
+  running: (n) => (n ? `${n} waiting` : ""),
+  pausing: (n) => `Pauses after the current download${n ? `, ${n} waiting` : ""}`,
+  paused: (n) => (n ? `Paused, ${n} waiting` : "Paused"),
+  idle: () => "",
+};
+
+function showConsoleQueue(s) {
+  const start = document.getElementById("console-start-queue");
+  if (!start || !s || !s.state) return;
+  lastQueueState = s;
+  start.disabled = s.state === "running" || (s.state === "idle" && !s.pending);
+  document.getElementById("console-pause-queue").disabled = s.state !== "running";
+  document.getElementById("console-queue-state").textContent = (CONSOLE_QUEUE_TEXT[s.state] || (() => ""))(s.pending);
+}
+
 function refreshConsoleQueueButton() {
-  const btn = document.getElementById("console-start-queue");
-  if (!btn) return;
-  fetch("/api/queue/state")
+  return fetch("/api/queue/state")
     .then((r) => (r.ok ? r.json() : null))
-    .then((s) => {
-      const show = !!s && (s.state === "paused" || s.state === "pausing") && s.pending > 0;
-      btn.hidden = !show;
-      btn.textContent = show ? `Start Queue (${s.pending} waiting)` : "Start Queue";
-    })
+    .then(showConsoleQueue)
     .catch(() => {});
 }
 
 function refreshJobList(preferred) {
-  refreshConsoleQueueButton();
-  fetch("/api/jobs")
-    .then((r) => r.json())
-    .then((jobs) => {
+  Promise.all([fetch("/api/jobs").then((r) => r.json()), refreshConsoleQueueButton()])
+    .then(([jobs]) => {
+      lastJobs = jobs;
       const current = jobs.some((j) => j.id === selectedJobId) ? selectedJobId : "";
       const running = jobs.find((j) => j.status === "running");
       // While following: switch to the running job; once nothing runs, stay on the
@@ -2245,6 +2316,15 @@ function refreshJobList(preferred) {
       if (wanted) {
         updateConsoleInputState(wanted.status);
         updateJobHeader(wanted);
+      } else if (!jobs.length) {
+        // The last download was removed: nothing left to show.
+        document.getElementById("job-header").hidden = true;
+        if (currentSource) currentSource.close();
+        currentSource = null;
+        connectedJobId = null;
+        document.getElementById("console-output").textContent = "";
+        resetProgressPanel();
+        updateConsoleInputState("");
       }
       if (want) {
         // A finished job's stream ends and closes on purpose - reconnecting to it
