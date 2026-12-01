@@ -666,6 +666,10 @@ pre {
 .tag-remote { color: var(--warn); }
 .vault-results { list-style: none; padding: 0; margin: 10px 0 0; }
 .vault-results li { padding: 3px 0; overflow-wrap: anywhere; }
+.add-keys textarea {
+  background: var(--bg-input); border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px;
+  color: var(--text); font-family: var(--mono); font-size: 13px; width: 100%; resize: vertical;
+}
 .api-key-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; }
 .api-key-row input { flex: 1; min-width: 220px; font-family: var(--mono) !important; font-size: 13px !important; }
 @media (max-width: 640px) { .per-default { grid-template-columns: minmax(0, 1fr); gap: 4px; } }

@@ -513,6 +513,15 @@ def save(section, sent):
     return read()
 
 
+def _vault_error(vault, e):
+    """An error message without the vault's password or API key in it."""
+    text = str(e)
+    for field in SECRETS:
+        if vault.get(field):
+            text = text.replace(str(vault[field]), "***")
+    return f"{type(e).__name__}: {text[:200]}"
+
+
 def check_vaults():
     """Open every vault the way a download does."""
     from vinetrimmer.config import Config
@@ -526,9 +535,76 @@ def check_vaults():
                 loaded.con.close()
             results.append({"name": name, "ok": True, "message": "Opens fine."})
         except Exception as e:
-            text = str(e)
-            for field in SECRETS:
-                if vault.get(field):
-                    text = text.replace(str(vault[field]), "***")
-            results.append({"name": name, "ok": False, "message": f"{type(e).__name__}: {text[:200]}"})
+            results.append({"name": name, "ok": False, "message": _vault_error(vault, e)})
     return results
+
+
+_KEY_PAIR = re.compile(r"\b([0-9a-fA-F]{32})\s*:\s*([0-9a-fA-F]{32})\b")
+
+
+def parse_keys(text):
+    """KID:KEY pairs from pasted text, one per line. A `--key` in front, a log line around it
+    or a KID written as a UUID (with dashes) is fine."""
+    pairs, bad = [], []
+    for number, line in enumerate(str(text or "").splitlines(), 1):
+        if not line.strip():
+            continue
+        found = _KEY_PAIR.findall(line.replace("-", ""))
+        if not found:
+            bad.append(number)
+        pairs += [(kid.lower(), key.lower()) for kid, key in found]
+    if bad:
+        raise ValueError(f"Line {', '.join(map(str, bad))} has no KID:KEY (32 hex characters, a colon, 32 more).")
+    if not pairs:
+        raise ValueError("Paste at least one key as KID:KEY.")
+    return list(dict.fromkeys(pairs))
+
+
+def add_keys(data):
+    """Save keys someone pasted into one of the saved vaults, like a download caches them."""
+    from vinetrimmer.config import Config
+    from vinetrimmer.objects.vaults import InsertResult, Vaults
+
+    names = {s["name"].lower(): s["name"] for s in services_info.list_services()}
+    service = names.get(str(data.get("service") or "").strip().lower())
+    if not service:
+        raise ValueError("Choose a service.")
+    table = service.lower()
+    if not re.fullmatch(r"[a-z0-9_]+", table):
+        raise ValueError(f"{service} can't have a vault table.")
+    title = " ".join(str(data.get("title") or "").split())[:200] or None
+    pairs = parse_keys(data.get("keys"))
+
+    saved = service_checks._cfg().get("key_vaults") or []
+    try:
+        vault = dict(saved[int(data.get("vault"))])
+    except (TypeError, ValueError, IndexError):
+        raise ValueError("Choose a saved vault.")
+    try:
+        loaded = Config.load_vault(dict(vault))
+    except Exception as e:
+        raise ValueError(f"The vault doesn't open. {_vault_error(vault, e)}")
+
+    results = []
+    try:
+        vaults = Vaults([loaded], service=table)
+        for kid, key in pairs:
+            try:
+                existing = vaults.get_from_vault(loaded, kid, title)
+                if existing and existing.lower() != key:
+                    results.append({"kid": kid, "ok": False,
+                                    "message": "This KID already has a different key in the vault, so it wasn't added."})
+                    continue
+                result = vaults.insert_key_into_vault(loaded, table, kid, key, title, commit=True)
+            except Exception as e:
+                results.append({"kid": kid, "ok": False, "message": _vault_error(vault, e)})
+                continue
+            results.append({
+                "kid": kid, "ok": result != InsertResult.FAILURE,
+                "message": {InsertResult.SUCCESS: "Added.", InsertResult.ALREADY_EXISTS: "Was already there."}.get(
+                    result, "The vault didn't take it."),
+            })
+    finally:
+        if loaded.con is not None:
+            loaded.con.close()
+    return {"vault": str(vault.get("name") or "?"), "service": service, "results": results}
