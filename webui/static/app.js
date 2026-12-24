@@ -2787,10 +2787,13 @@ function renderProgressPanel() {
 // GitHub answer - at most one request every few hours).
 function checkUpdateBadge() {
   const dots = document.querySelectorAll(".nav-dot"); // the Update tab, and on a phone "More"
-  fetch("/api/update")
-    .then((r) => (r.ok ? r.json() : null))
-    .then((info) => { if (info) dots.forEach((dot) => { dot.hidden = !info.update_available; }); })
-    .catch(() => {});
+  const ask = (url) => fetch(url).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  // also service scripts (scripts_update.js; asked at most once an hour)
+  Promise.all([ask("/api/update"), ask("/api/script-updates")]).then(([program, scripts]) => {
+    if (!program && !scripts) return;
+    const show = !!(program && program.update_available) || !!(scripts && scripts.updates);
+    dots.forEach((dot) => { dot.hidden = !show; });
+  });
 }
 
 function initUpdatePage() {
@@ -2819,7 +2822,7 @@ function loadUpdates(force) {
         : info.update_available ? `${info.latest.name || info.latest.tag} is available. (Checked ${when})`
         : !info.installed_known && newest ? `It's not known which release is installed here. Install the newest one (${newest.name || newest.tag}) once, and from then on the Update tab keeps track. (Checked ${when})`
         : `You're on the newest version. (Checked ${when})`;
-      document.querySelectorAll(".nav-dot").forEach((dot) => { dot.hidden = !info.update_available; });
+      document.querySelectorAll(".nav-dot").forEach((dot) => { dot.hidden = !info.update_available && !window.scriptUpdatesAvailable; });
       document.getElementById("update-list").innerHTML = info.releases.length ? info.releases.map((r) => {
         const date = r.published_at ? new Date(r.published_at).toLocaleDateString() : "";
         const label = r.state === "newer" || r.state === "available" ? "Install" : r.state === "current" ? "Reinstall" : "Go back to this version";

@@ -43,12 +43,13 @@ CACHE_SECONDS = 6 * 3600  # automatic checks (the nav badge); "Check for updates
 PROTECTED_DIRS = (
     "vinetrimmer/services", "vinetrimmer/config/services", "vinetrimmer/devices",
     "vinetrimmer/cache", "vinetrimmer/logs", "binaries", "linux-binaries", "downloads",
-    "temp", "NF", "diag", "graphify-out", ".venv", ".git", "backups", "docker-data",
+    "temp", "NF", "diag", "graphify-out", ".venv", ".poetry", ".git", "backups", "docker-data",
 )
 PROTECTED_FILES = (
     "vinetrimmer.yml", "vinetrimmer/vinetrimmer.yml",
     "webui/queue_state.json", "webui/webui_settings.json", "webui/poster_cache.json",
     "webui/pins.json", "webui/installed_release.json", "webui/api_settings.json",
+    "webui/script_server.json", "webui/script_updates.json",
 )
 # Part of the program although it lives in a protected folder: updates bring it.
 PROGRAM_FILES = ("vinetrimmer/services/BaseService.py",)

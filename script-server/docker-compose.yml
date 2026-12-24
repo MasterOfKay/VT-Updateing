@@ -1,0 +1,10 @@
+services:
+  vt-scripts:
+    build: .
+    image: vt-scripts:latest
+    container_name: vt-scripts
+    restart: unless-stopped
+    ports:
+      - "8790:8080"   # left: the port on the server (put this one into Nginx Proxy Manager)
+    volumes:
+      - ./data:/data

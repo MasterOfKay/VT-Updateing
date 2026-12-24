@@ -758,3 +758,16 @@ pre {
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; scroll-behavior: auto !important; }
 }
+
+/* Update tab: service scripts */
+.tab-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); margin-left: 6px; vertical-align: middle; }
+.tab-dot[hidden] { display: none; }
+.row-between { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.row-between > input[type="text"] { flex: 1 1 260px; }
+.script-files { list-style: none; margin: 8px 0 0; padding: 0; font-size: 13px; }
+.script-files li { display: flex; gap: 8px; flex-wrap: wrap; align-items: baseline; padding: 2px 0; }
+.script-files .hint { margin: 0; }
+.scripts-outgoing { margin-top: 18px; }
+.scripts-outgoing h3 { font-size: 15px; margin: 0 0 8px; }
+.scripts-outgoing label { display: flex; gap: 8px; align-items: baseline; font-size: 13px; padding: 3px 0; }
+.badge-warn { background: #3a1e1e; color: #ff8f8f; }
