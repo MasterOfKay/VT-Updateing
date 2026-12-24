@@ -9,7 +9,7 @@ from . import cleanup, command_builder, config_io, paths, probe, retry, service_
 from . import api_server, api_settings, discover, discover_links
 from . import config_editor, folders, guard, logtext, service_manager, vpn
 from . import pins as pins_module
-from . import updater
+from . import script_updates, updater
 from .queue_manager import job_queue
 
 TEMPLATE_DIR = Path(__file__).resolve().parent / "templates"
@@ -165,7 +165,7 @@ def create_app(ui_port=None, host=None):
 
     @app.get("/update")
     def update_page():
-        return render_template("update.html", in_docker=paths.in_docker())
+        return render_template("update.html", in_docker=paths.in_docker(), can_upload=can_upload)
 
     @app.get("/settings")
     def settings_page():
@@ -538,6 +538,65 @@ def create_app(ui_port=None, host=None):
         restart = updater.restart_in_place if paths.in_docker() else updater.restart_web_ui
         restart(sys.argv[1:])
         return jsonify({"ok": True})
+
+    # ---- api: service script updates from server (see script_updates.py) ----
+
+    def _scripts_refused():
+        # Installing scripts is installing code, like an upload on the Services tab.
+        if not can_upload:
+            return jsonify({"error": "Changing service files is switched off on this web UI (see the Services "
+                                     "tab). Switch it on to update scripts from here."}), 403
+        return None
+
+    @app.get("/api/script-updates")
+    def script_updates_info():
+        force = request.args.get("force") in ("1", "true")
+        return jsonify({**script_updates.check(force=force), "can_change": can_upload, "busy": _busy_reason()})
+
+    @app.post("/api/script-updates/settings")
+    def script_updates_settings():
+        refused = _scripts_refused()
+        if refused:
+            return refused
+        data = request.get_json(force=True, silent=True) or {}
+        try:
+            return jsonify(script_updates.save_settings(
+                url=data.get("url"), token=data.get("token"), admin_token=data.get("admin_token")))
+        except ValueError as e:
+            return jsonify({"error": str(e)}), 400
+
+    @app.post("/api/script-updates/install")
+    def script_updates_install():
+        refused = _scripts_refused()
+        if refused:
+            return refused
+        busy = _busy_reason()
+        if busy:
+            return jsonify({"error": busy}), 409
+        names = (request.get_json(force=True, silent=True) or {}).get("services") or []
+        try:
+            return jsonify({"results": script_updates.install([str(n) for n in names])})
+        except ValueError as e:
+            return jsonify({"error": str(e)}), 400
+
+    @app.get("/api/script-updates/outgoing")
+    def script_updates_outgoing():
+        try:
+            return jsonify({"files": script_updates.outgoing()})
+        except ValueError as e:
+            return jsonify({"error": str(e)}), 400
+
+    @app.post("/api/script-updates/send")
+    def script_updates_send():
+        refused = _scripts_refused()
+        if refused:
+            return refused
+        data = request.get_json(force=True, silent=True) or {}
+        try:
+            return jsonify({"sent": script_updates.send([str(p) for p in data.get("paths") or []],
+                                                        str(data.get("note") or ""))})
+        except ValueError as e:
+            return jsonify({"error": str(e)}), 400
 
     # ---- api: pinned shows (see pins.py) ----
 

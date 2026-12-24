@@ -1,5 +1,11 @@
 # Changelog
 
+## V1.0.7.8
+- `install.bat` works when Windows can't find the `poetry` command (e.g. Python from the install manager), and stops with a clear message when something fails. `run_webui.bat` and `help.bat` work then too
+- HDR video tracks whose manifest marks HDR in an `EssentialProperty` (HBO Max does this) are no longer shown as SDR
+- New `install.sh` for Linux: installs the Python packages (Poetry in its own folder, so no "externally-managed-environment" error), downloads the media tools into `linux-binaries` (x86_64), and says which system packages (ffmpeg, mkvtoolnix, aria2, MediaInfo) are still missing
+- Update tab: new "Service scripts" tab. Service scripts now update from your own script server (new `script-server/`, a small Docker container) instead of being copied by hand. Only scripts that differ are downloaded; the old one is backed up and a script vinetrimmer can't start with is taken back. With the server's admin token, scripts changed on one computer can be sent to the server from there, and every other machine gets them. The Update tab's dot also shows for script updates. Helper files a service imports (named `_<service>_<what>.py`, e.g. `_youtube_extra.py`) go through the server too and are listed under their service
+
 ## V1.0.7.7
 - The `scripts` folder is no longer needed to install. subby (subtitles) and pyplayready (PlayReady) now install by themselves with `poetry install` / `install.bat`, so a fresh download from GitHub works. Run `poetry install` after updating
 - subby is updated to 0.5.0 (works with Python 3.15). Subtitles come out the same as before

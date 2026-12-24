@@ -33,6 +33,8 @@ crash_*.log
 /webui/poster_cache.json
 /webui/pins.json
 /webui/api_settings.json
+/webui/script_server.json
+/webui/script_updates.json
 /webui/service_backups/
 /vinetrimmer/vinetrimmer.yml.*
 /docker-data/
@@ -44,9 +46,12 @@ crash_*.log
 __pycache__/
 *.py[cod]
 /.venv/
+/.poetry/
 .claude/
 .DS_Store
 desktop.ini
 
 RELEASING.md
 /assets/fonts/ReadMe.txt
+# The script server (script-server/) when started from this folder
+/script-server/data/

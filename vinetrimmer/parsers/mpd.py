@@ -320,6 +320,15 @@ def parse(*, url=None, data=None, source, session=None, downloader=None):
                             x.get("schemeIdUri") == "http://dashif.org/metadata/hdr"
                             and x.get("value") == "SMPTE2094-40"  # HDR10+
                             for x in adaptation_set.findall("SupplementalProperty")
+                        ) or (
+                            # Some manifests (HBO Max) put PQ in an EssentialProperty. Not for
+                            # pure Dolby Vision (dvh1/dvhe), which must stay "DV".
+                            not (isinstance(codecs, str) and codecs.startswith(("dvhe", "dvh1")))
+                            and any(
+                                x.get("schemeIdUri") == "urn:mpeg:mpegB:cicp:TransferCharacteristics"
+                                and x.get("value") == "16"  # PQ
+                                for x in adaptation_set.findall("EssentialProperty")
+                            )
                         ),
                         hlg=any(
                             x.get("schemeIdUri") == "urn:mpeg:mpegB:cicp:TransferCharacteristics"

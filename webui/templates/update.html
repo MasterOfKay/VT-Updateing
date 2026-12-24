@@ -1,9 +1,15 @@
 {% extends "base.html" %}
 {% block title %}Update | VT.PR.WV{% endblock %}
 {% block content %}
-<h1>Update</h1>
+<div class="page-head">
+  <h1>Update</h1>
+  <div class="view-switch" role="tablist" aria-label="What to update">
+    <button type="button" role="tab" id="tab-program" aria-controls="program-page" aria-selected="true" class="active">Program</button>
+    <button type="button" role="tab" id="tab-scripts" aria-controls="scripts-page" aria-selected="false">Service scripts<span class="tab-dot" id="scripts-dot" hidden></span></button>
+  </div>
+</div>
 
-<div class="split">
+<div class="split" id="program-page" role="tabpanel" aria-labelledby="tab-program">
   <aside class="rail">
     <div class="update-current" id="update-current">
       <div class="hint">Installed</div>
@@ -38,4 +44,62 @@
     <div id="update-list" class="update-list"></div>
   </div>
 </div>
+
+<div class="split" id="scripts-page" role="tabpanel" aria-labelledby="tab-scripts" hidden data-can-change="{{ '1' if can_upload else '' }}">
+  <aside class="rail">
+    <form class="update-current" id="scripts-settings" autocomplete="off">
+      <label class="field">Script server
+        <input type="url" id="scripts-url" placeholder="https://scripts.example.com" spellcheck="false">
+      </label>
+      <details id="scripts-admin">
+        <summary class="hint">Send scripts from here (admin token)</summary>
+        <label class="field">Admin token
+          <input type="password" id="scripts-admin-token" placeholder="not set" autocomplete="new-password">
+        </label>
+        <p class="hint">Only on computers you edit scripts on. With it, scripts changed here can be sent to the
+          server, and every other machine gets them from there. Downloading needs no token.</p>
+      </details>
+      <div class="update-controls">
+        <button type="submit" id="btn-scripts-save">Save</button>
+      </div>
+      <p id="scripts-settings-msg" class="message"></p>
+    </form>
+    <p class="hint">Service scripts don't come with program updates. They come from your own script server
+      (<code>script-server/</code> in this project). Only files that differ from the ones here are downloaded.
+      Before a script is replaced, the old one is backed up (Services tab: "Restore the earlier files"), and a
+      script vinetrimmer can't start with is taken back. If the server can't be reached, nothing changes.</p>
+    {% if not can_upload %}
+    <p class="probe-warning">Changing service files is switched off on this web UI, so scripts can be checked here
+      but not installed. See the Services tab for how to switch it on.</p>
+    {% endif %}
+  </aside>
+
+  <div class="split-main">
+    <div class="row-between">
+      <p id="scripts-status" class="hint"></p>
+      <span class="release-actions">
+        <button type="button" id="btn-scripts-check">Check for script updates</button>
+        <button type="button" class="primary" id="btn-scripts-install-all" hidden>Install all updates</button>
+      </span>
+    </div>
+    <div id="scripts-result" class="result" aria-live="polite"></div>
+    <div id="scripts-list" class="cards"></div>
+
+    <section id="scripts-outgoing" class="panel scripts-outgoing" hidden>
+      <div class="row-between">
+        <h3>Changed here, not on the server</h3>
+        <button type="button" id="btn-scripts-select-all">Select all</button>
+      </div>
+      <div id="scripts-outgoing-list"></div>
+      <div class="row-between">
+        <input type="text" id="scripts-note" placeholder="Note (optional, e.g. what changed)">
+        <button type="button" class="primary" id="btn-scripts-send" disabled>Send to the server</button>
+      </div>
+      <p id="scripts-send-msg" class="message"></p>
+    </section>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='scripts_update.js', v=asset_version('scripts_update.js')) }}"></script>
 {% endblock %}
