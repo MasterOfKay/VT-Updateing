@@ -31,7 +31,14 @@
   }
 
   function fillSettings(s) {
-    el("scripts-url").value = s.url || "";
+    const sel = el("scripts-server");
+    sel.innerHTML = (s.servers || [s.url]).map((u) =>
+      `<option value="${escapeHtml(u)}"${u === s.url ? " selected" : ""}>${escapeHtml(u)}${u === s.default_url ? " (default)" : ""}</option>`
+    ).join("") + `<option value="__add__">Add another server…</option>` +
+      (s.url !== s.default_url ? `<option value="__remove__">Remove ${escapeHtml(s.url)}</option>` : "");
+    sel.dataset.current = s.url;
+    el("scripts-url-field").hidden = true;
+    el("scripts-url").value = "";
     el("scripts-admin-token").placeholder = s.admin_set ? "saved (type to replace)" : "not set";
     el("scripts-admin").open = el("scripts-admin").open || s.admin_set;
   }
@@ -164,7 +171,8 @@
 
   function saveSettings(e) {
     e.preventDefault();
-    const data = { url: el("scripts-url").value };
+    const data = {};
+    if (!el("scripts-url-field").hidden) data.url = el("scripts-url").value;
     if (el("scripts-admin-token").value) data.admin_token = el("scripts-admin-token").value;
     post("/api/script-updates/settings", data)
       .then((s) => {
@@ -181,9 +189,23 @@
     if (!page) return;
     canChange = !!page.dataset.canChange;
     if (!canChange) {
-      page.querySelectorAll("#scripts-settings input, #btn-scripts-save").forEach((i) => (i.disabled = true));
+      page.querySelectorAll("#scripts-settings input, #scripts-settings select, #btn-scripts-save").forEach((i) => (i.disabled = true));
     }
     el("scripts-settings").addEventListener("submit", saveSettings);
+    el("scripts-server").addEventListener("change", (e) => {
+      const v = e.target.value;
+      const current = e.target.dataset.current;
+      if (v === "__add__") {
+        el("scripts-url-field").hidden = false;
+        el("scripts-url").focus();
+        return;
+      }
+      el("scripts-url-field").hidden = true;
+      const body = v === "__remove__" ? { remove_url: current } : { url: v };
+      post("/api/script-updates/settings", body)
+        .then((s) => { fillSettings(s); say(el("scripts-settings-msg"), "Saved.", "ok"); load(true); })
+        .catch((err) => { e.target.value = current; say(el("scripts-settings-msg"), err.message, "err"); });
+    });
     el("btn-scripts-check").addEventListener("click", () => load(true));
     el("btn-scripts-install-all").addEventListener("click", () => {
       const names = [...document.querySelectorAll("[data-install]")].map((b) => b.dataset.install);

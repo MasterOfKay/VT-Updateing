@@ -561,7 +561,8 @@ def create_app(ui_port=None, host=None):
         data = request.get_json(force=True, silent=True) or {}
         try:
             return jsonify(script_updates.save_settings(
-                url=data.get("url"), token=data.get("token"), admin_token=data.get("admin_token")))
+                url=data.get("url"), admin_token=data.get("admin_token"),
+                remove_url=data.get("remove_url")))
         except ValueError as e:
             return jsonify({"error": str(e)}), 400
 
