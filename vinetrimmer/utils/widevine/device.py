@@ -36,6 +36,7 @@ class BaseDevice(ABC):
         CHROME = 1
         ANDROID = 2
         PLAYREADY = 3
+        FAIRPLAY = 4
 
     def __repr__(self):
         return "{name}({items})".format(

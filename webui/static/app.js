@@ -1011,7 +1011,8 @@ const PROBE_MODE_WARNINGS = {
 };
 
 const CHECK_QUALITY_LABELS = {
-  Netflix: { 1080: "1080p with Widevine (-drm widevine)", 2160: "4K with PlayReady (-drm playready), also shows 1080p" },
+  Netflix: { 1080: "1080p with Widevine (-drm widevine)", 2160: "4K with PlayReady (-drm playready), also shows 1080p",
+    "2160fp": "4K with FairPlay (-drm fairplay, Safari), also shows 1080p" },
   Amazon: { 1080: "1080p (HD manifest)", 2160: "4K (UHD manifest, H.265 only), also shows 1080p" },
 };
 
@@ -1026,7 +1027,13 @@ function updateProbeModes() {
   const labels = CHECK_QUALITY_LABELS[service];
   document.getElementById("check-quality-field").hidden = !labels;
   if (labels) {
-    document.querySelectorAll("#check-quality option").forEach((o) => { o.textContent = labels[o.value]; });
+    document.querySelectorAll("#check-quality option").forEach((o) => {
+      if (labels[o.value]) o.textContent = labels[o.value];
+      // Only Netflix has FairPlay.
+      o.hidden = o.value === "2160fp" && service !== "Netflix";
+    });
+    const q = document.getElementById("check-quality");
+    if (q.value === "2160fp" && service !== "Netflix") q.value = "2160";
   }
   const warn = document.getElementById("probe-mode-warning");
   warn.textContent = PROBE_MODE_WARNINGS[service] || "";
@@ -1229,7 +1236,7 @@ function initialSelection(res) {
     if (sel.range && !rangeOffered(res.matrix[codecName(sel.vcodec)] || {}, sel.range)) sel.range = null;
   }
   if (res.quality && document.getElementById("service").value === "Netflix") {
-    sel.drm = res.quality === "1080" ? "widevine" : "playready";
+    sel.drm = res.drm === "fairplay" ? "fairplay" : res.quality === "1080" ? "widevine" : "playready";
   }
   return sel;
 }
@@ -1396,11 +1403,17 @@ function renderProbeResult() {
     const keysLine = ks ? `<span class="keys-status keys-${ks.status}">${ks.status === "ok" ? "&#10003; " : ks.status === "running" ? "&#8987; " : "&#10007; "}${escapeHtml(ks.message)}${ks.label ? ` <small>(${escapeHtml(ks.label)})</small>` : ""}</span>` : "";
     drm = `<h4>DRM</h4>
       <div class="avail-chips">
-        <button type="button" class="chip${current !== "widevine" ? " active" : ""}" data-drm="playready">PlayReady${drmDefault === "playready" ? " (default)" : ""}, up to 4K</button>
+        <button type="button" class="chip${current !== "widevine" && current !== "fairplay" ? " active" : ""}" data-drm="playready">PlayReady${drmDefault === "playready" ? " (default)" : ""}, up to 4K</button>
+        <button type="button" class="chip${current === "fairplay" ? " active" : ""}" data-drm="fairplay">FairPlay${drmDefault === "fairplay" ? " (default)" : ""}, up to 4K</button>
         <button type="button" class="chip${current === "widevine" ? " active" : ""}" data-drm="widevine">Widevine${drmDefault === "widevine" ? " (default)" : ""}, up to 1080p</button>
       </div>
       ${current === "widevine"
         ? `<p class="hint ok">Widevine gets its keys from the CDM, so this always works, up to 1080p.</p>`
+        : current === "fairplay"
+        ? `<p class="hint warn">FairPlay is experimental. It identifies as <strong>Safari</strong> (device type and ESN are set by the
+            Netflix script itself, so there is nothing to pick) and Netflix currently serves up to 4K to it, but nobody knows
+            for how long. The keys come from a real license request, so there is no vault shortcut: this works with your
+            Netflix cookies. The FairPlay check and download use the Safari manifest, so tracks can differ from Widevine's.</p>`
         : `<p class="hint warn">4K is still a work in progress. The tool can't get 4K keys by itself, so a PlayReady download
             only works if the keys are already in your key vaults. For now, ask the owner of the program for the keys
             and add them under <a href="/settings#vaults">Settings → Key vaults → Add keys</a>, or use Widevine for 1080p.</p>
@@ -1583,7 +1596,8 @@ function syncCheckToCommand() {
   const service = document.getElementById("service").value;
   if (!service) return;
   if (service === "Netflix") {
-    setDrm(document.getElementById("check-quality").value === "1080" ? "widevine" : "playready");
+    const cq = document.getElementById("check-quality").value;
+    setDrm(cq === "2160fp" ? "fairplay" : cq === "1080" ? "widevine" : "playready");
   } else {
     setField("opt_vcodec", document.getElementById("probe-mode").value === "h264" ? "h264" : "h265");
     updateRangeGating();

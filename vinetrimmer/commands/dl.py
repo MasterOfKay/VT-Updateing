@@ -890,6 +890,105 @@ def result(ctx, service, quality, range_, wanted, alang, slang, audio_only, subs
             if track.encrypted and not isinstance(track, TextTrack):
                 log.info(f"Licensing: {str(track).replace('├─ ', '')}")
 
+                if ctx.obj.cdm.device.type == LocalDevice.Types.FAIRPLAY:
+                    # FairPlay has no PSSH. The CKC yields a content key + IV that
+                    # map onto the track's KID (from the manifest/tenc box) and
+                    # feed the normal CENC decrypter, exactly as the upstream
+                    # unshackle FairPlay plugin does (it declares media="cenc").
+                    if not track.get_kid(service.session):
+                        raise click.ClickException(" - Failed to get KID for the FairPlay track")
+                    log.info(f" + KID: {track.kid}")
+
+                    if track.key:
+                        log.info(f" + KEY: {track.key} (Static)")
+                        if share_audio_keys and isinstance(track, AudioTrack):
+                            resolved_audio_keys[track.kid] = track.key
+                        all_resolved_keys[track.kid] = track.key
+                        continue
+
+                    if not no_cache:
+                        track.key, vault_used = ctx.obj.vaults.get(track.kid, title.id)
+                        if track.key:
+                            log.info(f" + KEY: {track.key} (From {vault_used.name} {vault_used.type.name} Key Vault)")
+                            if share_audio_keys and isinstance(track, AudioTrack):
+                                resolved_audio_keys[track.kid] = track.key
+                            all_resolved_keys[track.kid] = track.key
+                            continue
+
+                    if cache:
+                        log.warning(f" - No cached key for {str(track).replace('├─ ', '')} (--cache), skipping title")
+                        skip_title = True
+                        break
+
+                    content_id = (
+                        track.extra.get("fairplay_content_id")
+                        or track.extra.get("content_id")
+                        or track.extra.get("skd_uri")
+                        or track.kid
+                    )
+                    spc_version = int(
+                        track.extra.get("spc_version", os.environ.get("FAIRPLAY_SPC_VERSION", 0) or 0)
+                    )
+                    session_id = ctx.obj.cdm.open(content_id)
+                    try:
+                        certificate = service.certificate(
+                            challenge=None,
+                            title=title,
+                            track=track,
+                            session_id=session_id,
+                        )
+                        ctx.obj.cdm.set_service_certificate(session_id, certificate)
+                        spc = ctx.obj.cdm.get_license_challenge(
+                            session_id, service_name, spc_version=spc_version
+                        )
+                        ckc = service.license(
+                            challenge=spc,
+                            title=title,
+                            track=track,
+                            session_id=session_id,
+                            service_name=service_name,
+                        )
+                        if isinstance(ckc, tuple):
+                            key_b, iv_b = ckc
+                            from types import SimpleNamespace
+                            fp_keys = [SimpleNamespace(key=key_b, iv=iv_b)]
+                        else:
+                            ctx.obj.cdm.parse_license(session_id, ckc)
+                            fp_keys = ctx.obj.cdm.get_keys(session_id)
+                    except requests.HTTPError as e:
+                        log.debug(traceback.format_exc())
+                        raise log.exit(f" - HTTP Error {e.response.status_code}: {e.response.reason}")
+                    finally:
+                        ctx.obj.cdm.close(session_id)
+
+                    if not fp_keys:
+                        raise click.ClickException(" - No content key was returned by the FairPlay CDM!")
+                    fp_key = fp_keys[0]
+                    content_key = fp_key.key.hex()
+                    log.info(" + Obtained content key from the FairPlay CDM")
+                    log.info(f" + {track.kid}:{content_key}")
+                    if fp_key.iv:
+                        # Kept for SAMPLE-AES tags that carry no IV attribute; CENC ignores it.
+                        track.extra["iv"] = fp_key.iv.hex()
+                    all_resolved_keys[track.kid] = content_key
+
+                    for vault in ctx.obj.vaults.vaults:
+                        try:
+                            result = ctx.obj.vaults.insert_key(
+                                vault, service_name.lower(), track.kid, content_key, title.id, commit=True
+                            )
+                            if result == InsertResult.SUCCESS:
+                                log.info(f" + Cached to {vault} vault")
+                            elif result == InsertResult.ALREADY_EXISTS:
+                                log.info(f" + Already exists in {vault} vault")
+                        except Exception:
+                            pass
+
+                    track.key = content_key
+                    log.info(f" + KEY: {track.key} (From CDM)")
+                    if share_audio_keys and isinstance(track, AudioTrack):
+                        resolved_audio_keys[track.kid] = track.key
+                    continue
 
                 if ctx.obj.cdm.device.type == LocalDevice.Types.PLAYREADY:
                     if not track.get_pr_pssh(service.session):
