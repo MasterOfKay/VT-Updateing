@@ -48,7 +48,7 @@ PACKAGES = {
     "paramountplus": "ParamountPlus", "paramountpluspremium": "ParamountPlus",
     "paramountplusessential": "ParamountPlus", "paramountplusbasicwithads": "ParamountPlus",
     "peacocktv": "Peacock", "peacocktvpremium": "Peacock", "peacocktvpremiumplus": "Peacock",
-    "plutotv": "PLUTO", "tubitv": "TUBI", "youtubefree": "YouTube", "youtubered": "YouTube",
+    "plutotv": "PlutoTV", "tubitv": "TUBI", "youtubefree": "YouTube", "youtubered": "YouTube",
     "bbc": "BBCiPlayer", "itv": "ITV", "itvpremium": "ITV", "all4": "All4", "all4plus": "All4",
     "my5": "MY5", "nowtv": "NowTVUK", "skyticket": "WowTV", "wuaki": "RakutenTV",
     "skyshowtime": "Skyshowtime", "stan": "Stan", "crave": "Crave", "britbox": "BritBox",
@@ -109,6 +109,24 @@ def _installed():
     return {s["name"] for s in services_info.list_services()}
 
 
+# Pluto's script was renamed (PLUTO -> PlutoTV); use whichever one this install has.
+_RENAMED = {"PlutoTV": "PLUTO", "PLUTO": "PlutoTV"}
+
+
+def _name(service, installed):
+    if service not in installed and _RENAMED.get(service) in installed:
+        return _RENAMED[service]
+    return service
+
+
+def _link(offer, kind, country, installed):
+    package = offer.get("package") or {}
+    link = discover_links.normalize(offer.get("standardWebURL"), kind, country, package.get("technicalName") or "")
+    if link:
+        link = {**link, "service": _name(link["service"], installed)}
+    return link
+
+
 def _image(path, profile="s332"):
     if not path:
         return None
@@ -128,7 +146,7 @@ def providers(country):
     installed = _installed()
     found = {}
     for package in _gql(_PACKAGES_QUERY, {"country": country})["packages"]:
-        service = PACKAGES.get(package["technicalName"])
+        service = _name(PACKAGES.get(package["technicalName"]), installed)
         if service not in installed:
             continue
         entry = found.setdefault(service, {"service": service, "name": package["clearName"],
@@ -183,7 +201,7 @@ def _offers(raw, kind, country):
         monetization = offer.get("monetizationType") or ""
         if monetization in _CINEMA:
             continue
-        link = discover_links.normalize(offer.get("standardWebURL"), kind, country, package.get("technicalName") or "")
+        link = _link(offer, kind, country, installed)
         if not link or link["service"] not in installed:
             continue
         disc = _is_disc(offer)
@@ -263,9 +281,9 @@ def _service_of(offer, kind, country, access=None):
     """The installed service one offer belongs to, if it fits the price filter."""
     if _is_disc(offer) or (access and _access(offer) not in ACCESS_FILTERS[access]):
         return None
-    package = offer.get("package") or {}
-    link = discover_links.normalize(offer.get("standardWebURL"), kind, country, package.get("technicalName") or "")
-    return link["service"] if link and link["service"] in _installed() else None
+    installed = _installed()
+    link = _link(offer, kind, country, installed)
+    return link["service"] if link and link["service"] in installed else None
 
 
 def _filter(country, services, kind, query=None, access=None):
@@ -298,6 +316,17 @@ def _title_item(node):
     }
 
 
+def _free_of(offers, kind, country, access=None):
+    """"free" or "ads" when one of your services offers the title for nothing, else None."""
+    found = None
+    for offer in offers or []:
+        if _service_of(offer, kind, country, access) and _access(offer) in ("free", "ads"):
+            if _access(offer) == "free":
+                return "free"
+            found = "ads"
+    return found
+
+
 def _services_of(offers, kind, country, access=None):
     found = []
     for offer in offers or []:
@@ -317,6 +346,7 @@ def popular(country, language, services=None, kind=None, query=None, offset=0, a
     for edge in data["edges"]:
         item = _title_item(edge["node"])
         item["services"] = _services_of(edge["node"].get("offers"), item["kind"], country, access)
+        item["free"] = _free_of(edge["node"].get("offers"), item["kind"], country, access)
         items.append(item)
     after = offset + PAGE_SIZE
     more = data["pageInfo"]["hasNextPage"]
@@ -455,7 +485,8 @@ def _services_for(items, country, access=None):
                       for i in range(len(items)))
     variables = {"country": country, **{f"id{i}": item["id"] for i, item in enumerate(items)}}
     data = _gql(f"query Offers($country: Country!, {names}) {{\n{nodes}\n}}", variables)
-    return {item["id"]: _services_of((data.get(f"n{i}") or {}).get("offers"), item["kind"], country, access)
+    return {item["id"]: (_services_of((data.get(f"n{i}") or {}).get("offers"), item["kind"], country, access),
+                         _free_of((data.get(f"n{i}") or {}).get("offers"), item["kind"], country, access))
             for i, item in enumerate(items)}
 
 
@@ -467,7 +498,8 @@ def browse(country, language, services=None, kind=None, sort=None, offset=0, acc
     page = titles[offset:offset + PAGE_SIZE]
     found = _services_for(page, country, access)
     after = offset + PAGE_SIZE
-    return {"items": [{**item, "services": found.get(item["id"], [])} for item in page],
+    return {"items": [{**item, "services": found.get(item["id"], ([], None))[0],
+                       "free": found.get(item["id"], ([], None))[1]} for item in page],
             "next": after if after < len(titles) else None, "total": len(titles), "limited": False}
 
 
@@ -502,11 +534,13 @@ def new(country, language, services=None, kind=None, day=None, cursor=None, acce
             content = node.get("content") or {}
             item = {"id": node["id"], "kind": "movie", "poster": _image(content.get("posterUrl")),
                     "description": content.get("shortDescription")}
-        item.update(title=content.get("title"), year=content.get("originalReleaseYear"), services=[])
+        item.update(title=content.get("title"), year=content.get("originalReleaseYear"), services=[], free=None)
         item = items.setdefault((item["id"], item.get("season")), item)
         service = _service_of(offer, item["kind"], country, access)
         if service and service not in item["services"]:
             item["services"].append(service)
+        if service and _access(offer) in ("free", "ads") and item["free"] != "free":
+            item["free"] = _access(offer)
     page = data["pageInfo"]
     return {
         "items": list(items.values()), "date": day.isoformat(),

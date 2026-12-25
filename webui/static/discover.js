@@ -88,6 +88,7 @@
         <span class="title-art">
           ${item.poster ? `<img src="${escapeHtml(item.poster)}" alt="" loading="lazy">` : `<span class="title-art-empty">${escapeHtml(item.title || "")}</span>`}
           <span class="title-badge">${escapeHtml(badge)}</span>
+          ${item.free ? `<span class="title-free">${item.free === "ads" ? "Free with ads" : "Free"}</span>` : ""}
         </span>
         <span class="title-name">${escapeHtml(item.title || "")}</span>
         <span class="title-meta">${item.year || ""}<span class="title-icons">${icons}</span></span>
