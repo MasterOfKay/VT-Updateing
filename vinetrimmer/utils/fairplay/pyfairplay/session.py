@@ -103,8 +103,24 @@ class CanonicalSession:
                 raise ValueError("platform_version must contain three integers")
             self._platform = tuple(_uint(v, 32, "platform_version") for v in platform)
         bundle = files(__package__).joinpath("_assets")
+
+        def asset(name):
+            # Shipped with the Netflix service script instead of the repo.
+            try:
+                return (bundle / name).read_bytes()
+            except OSError:
+                from importlib import import_module
+                try:
+                    mod = import_module("vinetrimmer.services._netflix_fpassets")
+                except ImportError:
+                    raise FileNotFoundError(
+                        f"FairPlay file {name} is missing. Update the Netflix service script "
+                        "(Update tab > Service scripts) to get it."
+                    ) from None
+                return mod.get(name)
+
         self._certificate = (
-            (bundle / "appcert.der").read_bytes()
+            asset("appcert.der")
             if certificate is None
             else (
                 certificate.der
@@ -113,7 +129,7 @@ class CanonicalSession:
             )
         )
         self._revocation = (
-            (bundle / "lskd.rl").read_bytes()
+            asset("lskd.rl")
             if revocation is None
             else _bytes(revocation, "revocation")
         )
