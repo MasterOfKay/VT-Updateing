@@ -29,6 +29,7 @@ from . import paths, service_manager, services_info
 
 SETTINGS_FILE = paths.data_file("script_server.json")
 INSTALLED_FILE = paths.data_file("script_updates.json")
+DEFAULT_URL = "https://script-updater.masterofkay.dev"
 SERVICES = "vinetrimmer/services/"
 CONFIGS = "vinetrimmer/config/services/"
 CACHE_SECONDS = 3600  # automatic checks (the nav dot); "Check" forces one
@@ -57,31 +58,66 @@ def _write(path, data):
         pass
 
 
-def settings():
+def _clean_url(url):
+    url = (url or "").strip().rstrip("/")
+    if url and not url.lower().startswith(("https://", "http://")):
+        raise ValueError("The server address starts with https://")
+    return url
+
+
+def _stored():
+    """The settings file, with the old single admin token moved to its server."""
     data = _read(SETTINGS_FILE, {})
-    return {"url": (data.get("url") or "").strip().rstrip("/"), "token": data.get("token") or "",
-            "admin_token": data.get("admin_token") or ""}
+    tokens = data.get("admin_tokens") if isinstance(data.get("admin_tokens"), dict) else {}
+    if data.get("admin_token") and data.get("url") and data["url"].rstrip("/") not in tokens:
+        tokens = {**tokens, data["url"].rstrip("/"): data["admin_token"]}
+    extra = [u.strip().rstrip("/") for u in (data.get("servers") or []) if isinstance(u, str) and u.strip()]
+    url = (data.get("url") or "").strip().rstrip("/") or DEFAULT_URL
+    servers = []
+    for u in [DEFAULT_URL, *extra, url]:
+        if u not in servers:
+            servers.append(u)
+    return {"url": url, "servers": servers, "admin_tokens": tokens}
+
+
+def settings():
+    """url is the server in use (the default one until another is picked); admin_token is
+    the one saved for that server."""
+    s = _stored()
+    return {"url": s["url"], "servers": s["servers"],
+            "admin_token": s["admin_tokens"].get(s["url"], "")}
 
 
 def public_settings():
     """What the page may see: never the tokens themselves."""
     s = settings()
-    return {"url": s["url"], "admin_set": bool(s["admin_token"])}
+    return {"url": s["url"], "servers": s["servers"], "default_url": DEFAULT_URL,
+            "admin_set": bool(s["admin_token"])}
 
 
-def save_settings(url=None, token=None, admin_token=None):
-    """None leaves a value as it is; "" clears it."""
-    s = settings()
+def save_settings(url=None, admin_token=None, remove_url=None):
+    """None leaves a value as it is. url picks (and, if new, adds) a server, "" goes back
+    to the default; the admin token belongs to the server in use."""
+    s = _stored()
     if url is not None:
-        url = url.strip().rstrip("/")
-        if url and not url.lower().startswith(("https://", "http://")):
-            raise ValueError("The server address starts with https://")
-        s["url"] = url
-    if token is not None:
-        s["token"] = token.strip()
+        s["url"] = _clean_url(url) or DEFAULT_URL
+        if s["url"] not in s["servers"]:
+            s["servers"].append(s["url"])
+    if remove_url:
+        gone = _clean_url(remove_url)
+        if gone == DEFAULT_URL:
+            raise ValueError("The default server can't be removed.")
+        s["servers"] = [u for u in s["servers"] if u != gone]
+        s["admin_tokens"].pop(gone, None)
+        if s["url"] == gone:
+            s["url"] = DEFAULT_URL
     if admin_token is not None:
-        s["admin_token"] = admin_token.strip()
-    _write(SETTINGS_FILE, s)
+        if admin_token.strip():
+            s["admin_tokens"][s["url"]] = admin_token.strip()
+        else:
+            s["admin_tokens"].pop(s["url"], None)
+    _write(SETTINGS_FILE, {"url": s["url"], "servers": [u for u in s["servers"] if u != DEFAULT_URL],
+                           "admin_tokens": s["admin_tokens"]})
     with _lock:
         _cache.update(at=0, result=None)
     return public_settings()
