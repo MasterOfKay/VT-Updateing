@@ -151,8 +151,8 @@ def normalize(url, kind, country="", package=""):
             return None  # a live channel, nothing to download
         found = match(r"/(movies|series)/([^/]+)")
         if found:
-            return _result("PLUTO", f"https://pluto.tv/on-demand/{found.group(1)}/{found.group(2)}")
-        return _result("PLUTO", bare, _UNCHECKED_NOTE)
+            return _result("PlutoTV", f"https://pluto.tv/on-demand/{found.group(1)}/{found.group(2)}")
+        return _result("PlutoTV", bare, _UNCHECKED_NOTE)
 
     if _host_is(host, "tubitv.com"):
         return _result("TUBI", bare)
