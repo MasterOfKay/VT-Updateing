@@ -55,3 +55,8 @@ RELEASING.md
 /assets/fonts/ReadMe.txt
 # The script server (script-server/) when started from this folder
 /script-server/data/
+
+# Brand files kept out of the repo (the Netflix script brings the FairPlay ones)
+/vinetrimmer/utils/fairplay/pyfairplay/_assets/appcert.der
+/vinetrimmer/utils/fairplay/pyfairplay/_assets/lskd.rl
+/assets/fonts/
