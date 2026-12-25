@@ -773,3 +773,5 @@ pre {
 .scripts-outgoing h3 { font-size: 15px; margin: 0 0 8px; }
 .scripts-outgoing label { display: flex; gap: 8px; align-items: baseline; font-size: 13px; padding: 3px 0; }
 .badge-warn { background: #3a1e1e; color: #ff8f8f; }
+#job-actions button.danger { border-color: #c0504d; color: #ff8a85; }
+#job-actions button.danger:hover { background: #c0504d; color: #fff; }

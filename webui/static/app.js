@@ -2197,6 +2197,10 @@ function renderJobActions(job) {
     html = `<span class="job-action-note">Stopped${job.current_episode ? ` before ${escapeHtml(job.current_episode)}` : ""}.</span>
       <button type="button" class="primary" data-job-action="continue">Continue${job.current_episode ? ` from ${escapeHtml(job.current_episode)}` : ""}</button>`;
   }
+  if (job.status === "running") {
+    html += `<button type="button" class="danger" data-job-action="cancel"
+      title="Stop right now, in the middle of the episode. What was already downloaded stays in the temp folder.">Abort download</button>`;
+  }
   html += job.pin_id ? `<span class="pin-badge">pinned show</span>`
     : job.kind !== "movie" && (job.current_episode || job.status === "queued") ? `<button type="button" data-job-action="pin">Pin show</button>` : "";
   if (job.status !== "queued") {
@@ -2267,6 +2271,7 @@ function initJobActions() {
       });
       return;
     }
+    if (action === "cancel" && !confirm("Abort this download now? The episode in progress is not finished.")) return;
     btn.disabled = true;
     if (action === "pin") {
       pinJob(box.dataset.job).then(() => refreshJobList());
