@@ -36,6 +36,9 @@ NETFLIX_ALL = ["h264:sdr", "h265:sdr", "h265:hdr10", "h265:dv", "av1:sdr", "av1:
 # Netflix check quality -> -drm: PlayReady is the only way to 4K, Widevine tops out at
 # 1080p. Always given: which one the Netflix script uses by default has changed before.
 NETFLIX_QUALITY_DRM = {"2160": "playready", "1080": "widevine"}
+# "2160fp" is the check's third choice: 4K with FairPlay (Safari device type, picked by
+# the Netflix script itself). Its quality is 4K like PlayReady's; only -drm differs.
+FAIRPLAY_QUALITY = "2160fp"
 CODEC_NAMES = {"h264": "H.264", "h265": "H.265", "av1": "AV1", "vp9": "VP9"}
 
 # Form fields that would change what gets listed or make the run do more than list.
@@ -71,8 +74,15 @@ class Probe:
         # Which episode to check (-w, e.g. "S02E01"): a new episode may not have every
         # dub/sub yet, and seasons can differ. None = the first (wanted) title.
         self.episode = (form.get("check_episode") or "").strip().upper() or (base.episode if base else None)
+        self.drm = None
+        if quality == FAIRPLAY_QUALITY:
+            quality, self.drm = "2160", "fairplay"
         self.quality = quality if quality in NETFLIX_QUALITY_DRM else None
-        if self.service == "Netflix" and mode == "keys":
+        if base and not self.drm and not quality:
+            self.drm = getattr(base, "drm", None)
+        if self.service == "Netflix" and self.drm == "fairplay":
+            self.form["svc__drm_system"] = "fairplay"
+        elif self.service == "Netflix" and mode == "keys":
             # The key check is about 4K: PlayReady. Widevine keys come from the CDM anyway.
             self.form["svc__drm_system"] = "playready"
         elif self.service == "Netflix" and self.quality:
@@ -98,7 +108,7 @@ class Probe:
     def to_dict(self):
         return {
             "id": self.id, "service": self.service, "mode": self.mode, "status": self.status,
-            "quality": self.quality,
+            "quality": self.quality, "drm": self.drm,
             "steps": [{k: v for k, v in s.items() if k != "log"} for s in self.steps],
             "result": self.result, "error": self.error,
             "started_at": self.started_at, "finished_at": self.finished_at,
@@ -280,6 +290,7 @@ class Probe:
         "not checked"), the check's quality, and SDR inferred from HDR."""
         res = self.result
         res["quality"] = self.quality or "2160"
+        res["drm"] = self.drm
         res["checked"] = [{"codec": CODEC_NAMES.get(c, c), "vcodec": c, "range": r, "status": s}
                           for (c, r), s in self._done_runs.items()]
         assumed = []
