@@ -77,9 +77,16 @@ RUN /opt/venv/bin/pip install --no-cache-dir "setuptools<81"
 
 # ---- the app ----
 FROM python:3.12-slim-bookworm
+# mkvtoolnix comes from its own repository: Debian bookworm's package is stuck on v72-74.
+# The key is pinned by checksum.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
-    aria2 ca-certificates ffmpeg libicu72 libmediainfo0v5 mkvtoolnix tini \
+    aria2 ca-certificates curl ffmpeg libicu72 libmediainfo0v5 tini \
+ && curl -fsSL --retry 3 -o /usr/share/keyrings/gpg-pub-moritzbunkus.gpg https://mkvtoolnix.download/gpg-pub-moritzbunkus.gpg \
+ && echo "7e1f8b41cfdce8b241dcd80814d55e9d78c4cdab04d8dcba2e3cd6ea55454dc0  /usr/share/keyrings/gpg-pub-moritzbunkus.gpg" | sha256sum -c - \
+ && echo "deb [signed-by=/usr/share/keyrings/gpg-pub-moritzbunkus.gpg] https://mkvtoolnix.download/debian/ bookworm main" > /etc/apt/sources.list.d/mkvtoolnix.list \
+ && apt-get update \
+ && apt-get install -y --no-install-recommends mkvtoolnix \
  && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY --from=tools /out/bin/ /usr/local/bin/

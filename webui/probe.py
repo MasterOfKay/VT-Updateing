@@ -161,7 +161,7 @@ class Probe:
         os.unlink(json_path)  # vinetrimmer creates it only once it has a track list
         try:
             cmd = [sys.executable, "-m", "vinetrimmer.vinetrimmer",
-                   *self._argv(step["vcodec"], step["range"], json_path, keys=keys)]
+                   *self._argv(step["vcodec"], step.get("run_range") or step["range"], json_path, keys=keys)]
             step["command"] = command_builder.format_command(cmd[3:])
             try:
                 proc = subprocess.Popen(cmd, cwd=str(PROJECT_ROOT), stdin=subprocess.DEVNULL,
@@ -226,6 +226,29 @@ class Probe:
             except OSError:
                 pass
 
+    def _run_hybridplus(self):
+        """One run for Hybrid+, shown as the two checks it answers (AV1 HDR10+, H.265 DV)."""
+        av1 = self._add_step("av1", "hdr10")
+        dv = self._add_step("h265", "dv")
+        av1["run_range"] = "hybridplus"
+        entry = self._run_step(av1)
+        dv["command"] = av1.get("command")
+        if entry and av1.get("listed"):
+            videos = entry["tracks"]["video"]
+            for step in (av1, dv):
+                missing = _missing_wanted(step, videos)
+                step["status"] = "unavailable" if missing else "ok"
+                step["message"] = missing
+                step["listed"] = True
+                self._done_runs[(step["vcodec"], step["range"])] = step["status"]
+            return True
+        if self._cancel:
+            return True
+        self.steps.remove(av1)
+        self.steps.remove(dv)
+        self._done_runs.pop(("av1", "hdr10"), None)
+        return False
+
     def _netflix_runs(self):
         combos = NETFLIX_ALL if self.mode == "all" else self.combos
         runs = []
@@ -247,7 +270,14 @@ class Probe:
                     self.error = step.get("message") or "The key check failed."
                 return
             if self.service == "Netflix":
-                for codec, range_ in self._netflix_runs():
+                runs = self._netflix_runs()
+                # Hybrid+ is one request: "-v av1 -r hybridplus" lists the AV1 HDR10+ and the
+                # H.265 DV tracks together, so there's no need to ask for each separately.
+                both = ("av1", "hdr10") in runs and ("h265", "dv") in runs
+                if self.mode != "all" and "av1:hybridplus" in (self.combos or []) and both:
+                    if self._run_hybridplus():
+                        runs = [r for r in runs if r not in (("av1", "hdr10"), ("h265", "dv"))]
+                for codec, range_ in runs:
                     self._run_step(self._add_step(codec, range_))
             elif self.mode == "runs":
                 for codec, range_ in self.runs:
