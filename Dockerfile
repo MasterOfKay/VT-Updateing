@@ -72,6 +72,8 @@ WORKDIR /app
 COPY pyproject.toml poetry.lock ./
 RUN VIRTUAL_ENV=/opt/venv PATH=/opt/venv/bin:$PATH \
     poetry install --only main --no-root --no-interaction
+# language_data (names of languages and countries) imports pkg_resources, which only setuptools provides
+RUN /opt/venv/bin/pip install --no-cache-dir "setuptools<81"
 
 # ---- the app ----
 FROM python:3.12-slim-bookworm
