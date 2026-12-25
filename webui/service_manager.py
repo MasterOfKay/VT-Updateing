@@ -293,9 +293,11 @@ def _prune(name):
         shutil.rmtree(folder, ignore_errors=True)
 
 
-def install(files, service=None):
+def install(files, service=None, replaces=None):
     """files: [(file name, content)], one .py and/or one .yml. service: the one being
-    replaced, or None to add a new one."""
+    replaced, or None to add a new one. replaces: for a new service, an older service
+    it takes over from (same aliases, e.g. PlutoTV for PLUTO): that one is backed up and
+    removed first, so the two never clash."""
     scripts = [f for f in files if f[0].lower().endswith(".py")]
     configs = [f for f in files if f[0].lower().endswith((".yml", ".yaml"))]
     if len(scripts) > 1 or len(configs) > 1 or len(scripts) + len(configs) != len(files) or not files:
@@ -316,13 +318,15 @@ def install(files, service=None):
                                  + (f"Choose {found['name']} in the list to replace it." if found["name"] in known
                                     else "Use \"Add a new service\" for it."))
         else:
+            retire = next((k for k in known if k.lower() == (replaces or "").lower()), None)
             if not found:
                 raise ValueError("A new service needs its .py script (and usually a .yml).")
             name = found["name"]
             clash = next((k for k in known if k.lower() == name.lower()), None)
             if clash or _script_path(name).exists():
                 raise ValueError(f"{clash or name} is already there. Choose it in the list to replace it.")
-            taken = {a.lower(): k for k, aliases in vt_services.SERVICE_MAP.items() for a in [k, *aliases]}
+            taken = {a.lower(): k for k, aliases in vt_services.SERVICE_MAP.items() for a in [k, *aliases]
+                     if k != retire}
             tree = ast.parse(found["text"])
             for node in ast.walk(tree):
                 if isinstance(node, ast.Assign) and any(getattr(t, "id", "") == "ALIASES" for t in node.targets):
@@ -335,8 +339,16 @@ def install(files, service=None):
                             raise ValueError(f"Its alias '{alias}' already belongs to {taken[str(alias).lower()]}.")
 
         folder = _backup(name)
+        old_folder = None
         saved = []
         try:
+            if not service and retire:
+                old_folder = _backup(retire)
+                for path in (_script_path(retire), _yml_path(retire)):
+                    path.unlink(missing_ok=True)
+                _set_uploaded(_script_path(retire).name, False)
+                Path(importlib.util.cache_from_source(str(_script_path(retire)))).unlink(missing_ok=True)
+                saved.append(f"removed the old {retire} (backed up)")
             if scripts:
                 _set_uploaded(_script_path(name).name, True)
                 _script_path(name).write_bytes(scripts[0][1])
@@ -352,8 +364,13 @@ def install(files, service=None):
         except Exception:
             _put_back(folder)
             shutil.rmtree(folder, ignore_errors=True)
+            if old_folder:
+                _put_back(old_folder)
+                shutil.rmtree(old_folder, ignore_errors=True)
             raise
         _prune(name)
+        if old_folder:
+            _prune(retire)
         refresh()
         out = report(name)
         out["saved"] = saved

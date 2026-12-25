@@ -32,6 +32,9 @@ INSTALLED_FILE = paths.data_file("script_updates.json")
 DEFAULT_URL = "https://script-updater.masterofkay.dev"
 SERVICES = "vinetrimmer/services/"
 CONFIGS = "vinetrimmer/config/services/"
+# A script that takes over from an older service with the same aliases (installing both
+# would clash): the old one is backed up and removed when the new one is added.
+REPLACES = {"plutotv": "PLUTO"}
 CACHE_SECONDS = 3600  # automatic checks (the nav dot); "Check" forces one
 
 _lock = threading.Lock()
@@ -330,7 +333,7 @@ def install(names):
             # helpers first, so the service that imports them starts with the new ones
             before = _write_helpers(helpers)
             try:
-                report = service_manager.install(payload, known.get(stem)) if payload else None
+                report = service_manager.install(payload, known.get(stem), replaces=REPLACES.get(stem)) if payload else None
             except Exception:
                 _put_helpers_back(before)
                 raise
