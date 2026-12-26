@@ -300,7 +300,7 @@
           </div>
           <div class="offer-actions">
             ${disc ? "" : `
-            ${experimental ? `<button type="button" class="primary" data-act="check" data-offer="${i}"${off}>Check availability</button>` : ""}
+            ${experimental ? `<button type="button" class="primary" data-act="check" data-offer="${i}"${off} title="Opens the Download page with this link filled in, at the availability check. Pick what to check there.">Choose what to check</button>` : ""}
             <button type="button"${experimental ? "" : ' class="primary"'} data-act="setup" data-offer="${i}"${off}>Set up download</button>
             <button type="button" data-act="queue" data-offer="${i}"${off}>Add to queue</button>`}
             <a class="button-link" href="${escapeHtml(o.web_url)}" target="_blank" rel="noopener noreferrer">Open &#8599;</a>

@@ -57,6 +57,9 @@ class Vault:
                 db=database,
                 host=host,
                 port=port,
+                connect_timeout=15,
+                read_timeout=30,
+                write_timeout=30,
                 cursorclass=pymysql.cursors.DictCursor,  # TODO: Needed? Maybe use it on sqlite3 too?
             )
             self.database=database

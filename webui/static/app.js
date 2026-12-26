@@ -494,7 +494,6 @@ function prefillDownload(params) {
     syncCheckToCommand();
     saveDownloadState();
     if (params.get("check") === "1" && document.getElementById("availability")) {
-      startProbe();
       document.getElementById("availability").scrollIntoView({ behavior: "smooth", block: "start" });
     }
   });
