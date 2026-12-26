@@ -127,9 +127,15 @@ def normalize(url, kind, country="", package=""):
         return _result("ParamountPlus", bare)
 
     if _host_is(host, "hbomax.com", "max.com"):
+        # ?kind= tells the HBO Max script what Discover was looking at: JustWatch often links a
+        # special edition (Yule Log, Ambient Video, ASL) instead of the regular title.
+        hint = "?kind=" + ("show" if show else "movie")
         found = match(rf"/(movie|show)/({_UUID})")
         if found:
-            return _result("HBOMax", f"https://play.hbomax.com/{found.group(1)}/{found.group(2)}")
+            return _result("HBOMax", f"https://play.hbomax.com/{found.group(1)}/{found.group(2)}{hint}")
+        found = match(rf"/video/(?:watch/)?({_UUID})")
+        if found:
+            return _result("HBOMax", f"https://play.hbomax.com/video/watch/{found.group(1)}{hint}", _EPISODE_NOTE, exact=False)
         return _result("HBOMax", bare, _EPISODE_NOTE, exact=False)
 
     if _host_is(host, "hulu.com"):
