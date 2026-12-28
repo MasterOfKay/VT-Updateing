@@ -1,3 +1,14 @@
+# A starting point for vinetrimmer.yml. Copy it to vinetrimmer/vinetrimmer.yml (the web UI's
+# Settings and Credentials tabs write that file) and fill in what you need.
+#
+# Anything personal (logins, API keys, vault passwords) belongs in YOUR vinetrimmer.yml only.
+# That file is not part of the repository, so never paste secrets into this template.
+#
+# Settings that apply to one service use the service's name as the key, next to `default`:
+#   downloader:
+#     default: 'N_m3u8DL-RE'
+#     ServiceName: 'aria2c'
+
 decrypter: 'packager'
 tag: 'MasterOfKay'
 tag_sd: 'MasterOfKay'
@@ -14,33 +25,24 @@ aria2c:
 downloads:
   # Number of tracks to download concurrently (parallel downloads).
   # Either a plain number (applies to all services) or a per-service dict
-  # with a 'default', same pattern as the `downloader:` section below.
-  # Set to 1 for sequential downloads.
+  # with a 'default'. Set to 1 for sequential downloads.
+  # A service whose servers throttle or block many connections at once needs a low number
+  # (each track already opens many aria2c connections on its own), or downloads stall out
+  # with "Aria2c stalled" errors:
+  #   ServiceName: 2
   concurrent_tracks:
     default: 2
-    # DisneyPlus's CDN throttles/blocks hard when too many connections are
-    # opened at once (each track already opens many aria2c connections on
-    # its own) - keep this low or downloads stall out with "Aria2c stalled"
-    # errors.
-    DisneyPlus: 2
 
-  # Number of subtitle tracks to download concurrently, using a separate
-  # worker pool from concurrent_tracks above. Subtitles are small/fast, so
-  # this pool starts downloading immediately alongside the video/audio pool
-  # instead of waiting for a video/audio worker to free up.
-  # Set to 1 to download subtitles one at a time (still in parallel with
-  # video/audio). Set to 0 to disable and fold subtitles back into the
-  # normal concurrent_tracks pool.
+  # Number of subtitle tracks to download concurrently, using a separate worker pool from
+  # concurrent_tracks above. Subtitles are small and fast, so this pool starts downloading
+  # immediately alongside the video/audio pool.
+  # Set to 1 to download subtitles one at a time (still in parallel with video/audio).
+  # Set to 0 to fold subtitles back into the normal concurrent_tracks pool.
   concurrent_subtitle_downloads:
     default: 4
-    # Disabled for DisneyPlus - see note above, the extra subtitle pool
-    DisneyPlus: 2
 
   # Draw the live progress tree during downloads. Set to false to print plain
   # "Downloaded: <track>" log lines instead.
-  # Every crash_*.log so far faulted inside the thread that renders this tree,
-  # so turning it off is both the workaround and the test for whether the
-  # display is what's killing the process.
   progress_display:
     default: true
 
@@ -52,83 +54,39 @@ downloads:
 crop:
   mode:
     default: 'none'
-    # YouTube hase variable blocks wich gets muxed in a 1080p container when it is smaler or bigger actally.
     YouTube: 'auto'
 
 downloader:
-  # Choose downloader for each service: 'aria2c' or 'N_m3u8DL-RE'
+  # Choose the downloader for each service: 'aria2c' or 'N_m3u8DL-RE'
   # N_m3u8DL-RE is better for HLS/DASH streams and Smooth Streaming (ISM)
   # aria2c is better for simple direct downloads
   default: 'N_m3u8DL-RE'
-  DisneyPlus: 'aria2c'
-  Netflix: 'aria2c'
-  Crunchyroll: 'aria2c'
-  HBOMax: 'aria2c'
-  Hulu: 'aria2c'
-  AppleTVPlus: 'aria2c'
-  iTunes: 'aria2c'
-  ParamountPlus: 'aria2c'
-  Amazon: 'aria2c'
-  Viaplay: 'aria2c'
-  Skyshowtime: 'aria2c'
 
+# The CDM device to use, by the name of its file in vinetrimmer/devices (without the extension).
+# A service can have its own, next to `default`.
 cdm:
-  default: 'mtc_mtc_atv_atv_sl3000'
-  Amazon: 'xiaomi_mi_a1_15.0.0_60ceee88_8159_l3'
-  #Amazon: 'CHROME'
-  DisneyPlus: 'express_luck_technology_limited_express_luck_technology_limited_le-_sl3000'
-  #Amazon: 'hisense_smarttv_hu32e5600fhwv_SL3000'
-  NowTVUK: 'lg_electronics_inc_lg_webos_tv_mt9033b_sl3000'
-  MoviesAnywhere: 'xiaomi_mi_a1_15.0.0_60ceee88_8159_l3'
-  Netflix: 'CHROME'
-  All4: 'xiaomi_mi_a1_15.0.0_60ceee88_8159_l3'
-  MY5: 'xiaomi_mi_a1_15.0.0_60ceee88_8159_l3'
-  ROKU: 'xiaomi_mi_a1_15.0.0_60ceee88_8159_l3'
-  WowTV: 'xiaomi_mi_a1_15.0.0_60ceee88_8159_l3'
-  Crave: 'xiaomi_mi_a1_15.0.0_60ceee88_8159_l3'
-  Crunchyroll: 'xiaomi_mi_a1_15.0.0_60ceee88_8159_l3'
-  Viaplay: 'xiaomi_mi_a1_15.0.0_60ceee88_8159_l3'
-  
-cdm_api:
-  - name: 'chrome_api'
-    host: ''
-    key: ''
-    device: 'widevine'
-    type: 'CHROME'
-    system_id: 36586
-    security_level: 3
-  - name: CHROME
-    host: REMOVED
-    challenge_path: "/get-challenge"
-    license_path: "/get-keys"
-    key: 'REMOVED'
-    device: chromecdm
-    type: CHROME
-    system_id: 34312
-    security_level: 3
-    legacy: true
-    use_proxy: false
-    drm_type: Widevine
+  default: 'your_device_name'
 
-credentials:
-  Crunchyroll: REMOVED
-  Crave: email:password
-  Videoland: email:password
-  DisneyPlus: 'REMOVED'
-  ParamountPlus: REMOVED
-  All4: email:password
-  RakutenTV: email:password
-  BritBox: email:password
-  Hulu: REMOVED
-  HBOMax: 'REMOVED'
+# Remote CDM endpoints (optional). Fill in your own provider's details.
+cdm_api: []
+#  - name: 'my_remote_cdm'
+#    host: 'https://cdm.example.com'
+#    key: 'YOUR_API_KEY'
+#    device: 'widevine'
+#    type: 'CHROME'
+#    system_id: 0
+#    security_level: 3
 
+# Logins for services that need them: 'email:password', per service (profiles are possible
+# too). The web UI's Credentials tab edits this.
+credentials: {}
+#  ServiceName: email:password
 
 directories:
   temp: ''
   downloads: ''
   # Where font files live. Blank uses assets/fonts. Anything dropped in here that a
-  # subtitle asks for gets attached to the mux, so the folder doubles as a cache -
-  # a font only has to be obtained once, then every later release reuses it.
+  # subtitle asks for gets attached to the mux, so the folder doubles as a cache.
   # .ttf/.otf/.ttc are used as-is; .woff/.woff2 are unwrapped to .ttf automatically
   # and the result cached in a .converted subfolder.
   fonts: ''
@@ -136,6 +94,8 @@ directories:
 headers:
   User-Agent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Safari/537.36'
 
+# Where decryption keys are looked up and saved. Only the local vault is set up by default.
+# Add more vaults here (and only here, in your own file).
 key_vaults:
 - type: local
   name: Local
@@ -143,40 +103,28 @@ key_vaults:
 - type: http
   name: MOK
   host: REMOVED
-#- type: 'http'
- # name: 'DRMSolver - Vault'
-  #host: 'REMOVED'
-  #username: 'user'
-  #password: 'drm-solver.com'
-- type: 'httpapi'
-  name: DRMLAB
-  host: REMOVED
-  password: REMOVED 
-- type: "remote"
-  name: "Group_Vault"
-  database: keys-group
-  host: "REMOVED"
-  port: 3306
-  username: "Leo"
-  password: "REMOVED"
- 
+#- type: http
+#  name: 'My HTTP vault'
+#  host: 'https://vault.example.com'
+#- type: remote
+#  name: 'My MySQL vault'
+#  database: 'database_name'
+#  host: 'db.example.com'
+#  port: 3306
+#  username: 'user'
+#  password: 'password'
+
 output_template:
   movies: '{title} - {year}'
   series: '{title} - {season_episode} - {episode_name}'
   use_last_audio: false
 
+# Subtitle format per service ('srt' or 'ass'), next to `default`.
 subtitle_format:
   default: 'srt'
-  Netflix: 'ass'
-  DisneyPlus: 'ass'
-  HBOMax: 'ass'
-  ParamountPlus: 'ass'
-  Crunchyroll: 'ass'
-  AppleTVPlus: 'ass'
 
 # The style written into generated ASS files. Only applies to ASS that vinetrimmer
-# generates - a service that hands out real ASS (Crunchyroll does, for some of its
-# catalogue) keeps its own styling untouched.
+# generates; a service that hands out real ASS keeps its own styling untouched.
 #
 # The font is NOT chosen here by default. A WebVTT that declares one in a STYLE block
 #   STYLE
@@ -192,39 +140,21 @@ subtitle_style:
     size: 54
 
   # Adding a service here OVERRIDES whatever the subtitle asks for, forcing that font
-  # on every track from that service and fetching it if it is not already cached. Left
-  # commented out, the subtitle decides. Names are the family as recorded in the font
-  # file - use exactly these:
-  #   Netflix       'Netflix Sans'      or 'Roboto'
-  #   DisneyPlus    'Inspire'
-  #   HBOMax        'Handset Sans UI',  or 'Cinecav Casual' / 'Cinecav Mono'
-  #   Crunchyroll   'Crunchyroll Atyp'  or 'DM Sans'
-  #   AppleTVPlus   'SF Pro'            or 'SF Pro Display'
+  # on every track from that service. Left out, the subtitle decides. The name is the
+  # family as recorded in the font file. A track the font cannot render falls back to
+  # the default automatically.
   #
-  # Only the Cinecav pair are caption faces; the rest are the site/app UI fonts, so
-  # forcing one is a look you choose rather than what the service actually renders.
-  # They also only cover the scripts their player's UI needs - none carry Hebrew, Thai
-  # or CJK, and Inspire has no Cyrillic - so a track the font cannot render falls back
-  # to the default automatically rather than turning into boxes.
-  #
-  # Netflix:     {font: 'Netflix Sans'}
-  # DisneyPlus:  {font: 'Inspire'}
-  # HBOMax:      {font: 'Cinecav Casual'}
-  # Crunchyroll: {font: 'Crunchyroll Atyp'}
-  # AppleTVPlus: {font: 'SF Pro'}
+  # ServiceName: {font: 'Font Family Name'}
 
 # Attach the fonts that ASS subtitles reference to the muxed file, taking them from
 # the fonts directory above. Only the families actually referenced are attached, and
 # only once each however many subtitle tracks want them. Families every player
-# already has (Arial, Verdana, ...) are skipped, since attaching them adds size for
-# no benefit. Set to false to mux without attachments.
+# already has (Arial, Verdana, ...) are skipped. Set to false to mux without attachments.
 attach_fonts: true
 
-# When a subtitle asks for a font that is not in the fonts directory, fetch it from
-# the service's own CDN. Only triggers on a font that is actually missing, only for
-# the services the subtitles came from, and each file is downloaded once ever - after
-# that the local copy is reused and nothing is requested. Set to false to stay
-# entirely offline and supply fonts by hand.
+# When a subtitle asks for a font that is not in the fonts directory, try to fetch it.
+# Only triggers on a font that is actually missing, and each file is downloaded once;
+# after that the local copy is reused. Set to false to stay offline and supply fonts by hand.
 download_fonts: true
 
 profiles:
@@ -241,4 +171,3 @@ nordvpn:
 surfshark:
     username: ''
     password: ''
-

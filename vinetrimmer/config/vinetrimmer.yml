@@ -23,8 +23,8 @@ cdm:
 
 cdm_api: []
 
-credentials:
-  HuluJP: 'email:password'  # single profile
+credentials: {}
+  # ServiceName: 'email:password'  # single profile
 
 directories:
   temp: ''

@@ -60,3 +60,16 @@ RELEASING.md
 /vinetrimmer/utils/fairplay/pyfairplay/_assets/appcert.der
 /vinetrimmer/utils/fairplay/pyfairplay/_assets/lskd.rl
 /assets/fonts/
+
+# Libraries that belong to the services: they come from the script server (Update tab,
+# "Service scripts"), not from GitHub. Whatever is in these folders here stays on this computer.
+/vinetrimmer/utils/BamSDK/
+/vinetrimmer/utils/BamSDK---/
+/vinetrimmer/utils/MSL/
+/vinetrimmer/utils/MSL---/
+/vinetrimmer/utils/fairplay/
+/vinetrimmer/utils/pyhulu.py
+/vinetrimmer/utils/pyhulu/
+/vinetrimmer/vendor/pyhulu/
+# One folder per service for its cookie files: the folders are made when needed
+/vinetrimmer/cookies/*/.gitkeep

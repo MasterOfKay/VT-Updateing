@@ -2,9 +2,13 @@
 """
 VT script server.
 
-It stores two kinds of files, at the places they have in a VT install:
+It stores three kinds of files, at the places they have in a VT install:
   vinetrimmer/services/<name>.py           a service script
   vinetrimmer/config/services/<name>.yml   its settings
+  vinetrimmer/utils/<Library>/...          a library folder a service imports (any depth), also
+  vinetrimmer/vendor/<Library>/...         .json and .txt files inside it
+A library needs no code here: upload its folder as a zip (or file by file with `put`) and every
+VT install shows it as "missing" or "update available".
 
 Everything lives in DATA_DIR (/data in Docker):
   config.json   the admin token: the only key for uploading, deleting and restoring.
@@ -19,6 +23,8 @@ scripts it has.
 Command line (in Docker: docker exec -i vt-scripts python /app/server.py ...):
   serve                    run the server (what the container does)
   put <path or name> [note]   store what comes on stdin, e.g. ... put disneyplus.py < disneyplus.py
+                           (a library file needs its path: vinetrimmer/utils/Name/file.py)
+  put-zip [note]           store the zip that comes on stdin (service files and library folders)
   list                     the current files
   admin-token              print the admin token (for the upload page and for sending from VT)
 """
@@ -57,6 +63,12 @@ def _ok_name(name, prefix=None):
     return prefix in (None, SERVICES) and bool(_HELPER.match(name))
 # Part of the program (they come with VT releases), not services.
 _RESERVED = {"__init__.py", "baseservice.py"}
+
+# Libraries: whole folders below these, at any depth. Never a loose file next to the program's
+# own modules, so a library can't take the place of one of them by accident.
+LIB_ROOTS = ("vinetrimmer/utils/", "vinetrimmer/vendor/")
+LIB_ENDINGS = (".py", ".json", ".txt")
+_LIB_PART = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.\-]{0,80}$")
 
 _lock = threading.RLock()
 
@@ -113,6 +125,11 @@ def place(name):
     """A file name, or a path as found in a zip, as its place in a VT install. None if it
     isn't a service file."""
     name = name.replace("\\", "/").strip("/")
+    lib = _library(name)
+    if lib:
+        return lib
+    if any(("/" + name).find("/" + root) >= 0 for root in LIB_ROOTS):
+        return None  # inside a library folder, but not a file a library may have
     for prefix, endings in ((CONFIGS, (".yml", ".yaml")), (SERVICES, (".py",))):
         at = name.find(prefix)
         if at == 0 or (at > 0 and name[at - 1] == "/"):
@@ -129,6 +146,20 @@ def place(name):
         return SERVICES + base
     if base.lower().endswith((".yml", ".yaml")):
         return CONFIGS + _yml(base)
+    return None
+
+
+def _library(name):
+    """vinetrimmer/utils/<Library>/... or vinetrimmer/vendor/<Library>/... (as a path or as found
+    in a zip), or None."""
+    for root in LIB_ROOTS:
+        at = name.find(root)
+        if at == 0 or (at > 0 and name[at - 1] == "/"):
+            rest = name[at + len(root):]
+            parts = rest.split("/")
+            if len(parts) < 2 or any(not _LIB_PART.match(part) for part in parts):
+                return None
+            return root + rest if parts[-1].lower().endswith(LIB_ENDINGS) else None
     return None
 
 
@@ -231,7 +262,8 @@ def put_zip(payload, note=""):
         entry, changed = put(path, archive.read(info), note)
         stored.append({"path": path, "changed": changed, **entry})
     if not stored:
-        raise ValueError("The zip holds no service files (.py scripts or .yml settings).")
+        raise ValueError("The zip holds nothing this server stores (.py scripts, .yml settings, or library "
+                         "folders as vinetrimmer/utils/<Name>/... or vinetrimmer/vendor/<Name>/...).")
     return stored, skipped
 
 
@@ -335,7 +367,7 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/files":
                 target = place(query.get("path") or query.get("name") or "")
                 if not target:
-                    return self._error(400, "Not a service file: send a .py script or a .yml settings file.")
+                    return self._error(400, "Not a file this server stores: a .py script, a .yml settings file, or (in a zip) a library folder.")
                 entry, changed = put(target, self._body(MAX_FILE), query.get("note", ""))
                 return self._send(200, {"stored": [{"path": target, "changed": changed, **entry}], "skipped": []})
             if path == "/api/zip":
@@ -426,7 +458,7 @@ PAGE = r"""<!DOCTYPE html>
 
   <div id="app" hidden>
     <h2>Upload</h2>
-    <p class="dim">Drop <code>.py</code> scripts, <code>.yml</code> settings or a <code>.zip</code> of them. A script goes to
+    <p class="dim">Drop <code>.py</code> scripts, <code>.yml</code> settings or a <code>.zip</code> of them. A library folder (e.g. <code>vinetrimmer/utils/Name/</code>) goes in as a <code>.zip</code> that keeps those paths. A script goes to
       <code>vinetrimmer/services</code>, a <code>.yml</code> to <code>vinetrimmer/config/services</code>. A file that's
       unchanged is skipped, and the version it replaces is kept.</p>
     <div class="drop" id="drop">
@@ -472,7 +504,7 @@ async function open() {
 }
 
 function showFiles(files) {
-  const paths = Object.keys(files).sort((a, b) => a.split("/").pop().localeCompare(b.split("/").pop()));
+  const paths = Object.keys(files).sort((a, b) => a.localeCompare(b));
   $("files").innerHTML = paths.map((p) => { const f = files[p]; return `
     <tr data-path="${esc(p)}">
       <td><code>${esc(p)}</code><div class="dim">${(f.size / 1024).toFixed(1)} KB, ${esc(f.sha256.slice(0, 10))}</div></td>
@@ -492,7 +524,7 @@ async function upload(list) {
       const zip = file.name.toLowerCase().endsWith(".zip");
       const url = zip ? `/api/zip?note=${note}` : `/api/files?name=${encodeURIComponent(file.name)}&note=${note}`;
       const res = await api("PUT", url, file);
-      res.stored.forEach((s) => (s.changed ? done : skipped).push(s.path.split("/").pop()));
+      res.stored.forEach((s) => (s.changed ? done : skipped).push(s.path.replace(/^vinetrimmer\/(services\/|config\/services\/)?/, "")));
       res.skipped.forEach((s) => skipped.push(s));
     }
     msg.className = "ok";
@@ -549,10 +581,19 @@ def main(argv):
         config()
         print(f"VT script server on port {PORT}, data in {DATA_DIR}", flush=True)
         ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
+    elif command == "put-zip":
+        try:
+            stored, skipped = put_zip(sys.stdin.buffer.read(), " ".join(argv[1:]))
+        except ValueError as e:
+            sys.exit(str(e))
+        for s in stored:
+            print(f"{'stored' if s['changed'] else 'unchanged'}: {s['path']} {s['sha256'][:10]}")
+        for s in skipped:
+            print(f"skipped: {s}")
     elif command == "put" and len(argv) >= 2:
         target = place(argv[1])
         if not target:
-            sys.exit(f"Not a service file: {argv[1]}")
+            sys.exit(f"Not a file this server stores: {argv[1]}")
         entry, changed = put(target, sys.stdin.buffer.read(), " ".join(argv[2:]))
         print(f"{'stored' if changed else 'unchanged'}: {target} {entry['sha256'][:10]}")
     elif command == "list":

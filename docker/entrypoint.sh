@@ -79,4 +79,10 @@ fi
 # new container starts from the image's files.
 (cd /app && python -m webui.docker_update) || echo "WARNING: the kept update couldn't be restored." >&2
 
+# Libraries downloaded on the Update tab (vinetrimmer/utils/<Name>/..., vinetrimmer/vendor/<Name>/...)
+# are kept in /data/libs for the same reason: put them back over the image's files.
+if [ -d "$DATA/libs" ]; then
+    cp -R "$DATA/libs/." /app/ || echo "WARNING: the downloaded libraries couldn't be restored." >&2
+fi
+
 exec "$@"

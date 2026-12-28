@@ -62,20 +62,26 @@
     }
     const checked = `Checked ${when(info.checked_at)}.`;
     status.textContent = info.updates
-      ? `${info.updates} service${info.updates === 1 ? " has" : "s have"} a newer script on the server. ${checked}`
+      ? `${info.updates} thing${info.updates === 1 ? " has" : "s have"} a newer or missing file on the server (scripts, libraries). ${checked}`
       : `All scripts are the same as on the server. ${checked}`;
     window.scriptUpdatesAvailable = info.updates > 0;
     el("scripts-dot").hidden = !info.updates;
     document.querySelectorAll(".nav-dot").forEach((dot) => { if (info.updates) dot.hidden = false; });
     const blocked = !canChange ? "Changing service files is switched off on this web UI." : busy || "";
+    // The buttons are greyed out for these reasons: say so in plain text too (a tooltip can't be
+    // read on a phone).
+    if (blocked && info.updates) status.textContent += ` Install is paused: ${blocked}`;
     el("btn-scripts-install-all").hidden = !info.updates;
     el("btn-scripts-install-all").disabled = !!blocked;
     el("btn-scripts-install-all").title = blocked;
     list.innerHTML = info.services.map((g) => {
-      const [cls, label] = STATE[g.state];
+      const lib = g.kind === "library";
+      const [cls, stateLabel] = STATE[g.state];
+      const label = lib && g.state === "new" ? "missing" : lib && g.state === "update" ? "update available" : stateLabel;
       const files = g.files.map((f) => {
-        const [fcls, flabel] = STATE[f.state];
-        return `<li><code>${escapeHtml(f.path.split("/").slice(-2).join("/"))}</code>
+        const [fcls, fstate] = STATE[f.state];
+        const flabel = lib && f.state === "new" ? "missing" : fstate;
+        return `<li><code>${escapeHtml(lib ? f.path.replace(/^vinetrimmer\//, "") : f.path.split("/").slice(-2).join("/"))}</code>
           ${f.version ? `<span>v${escapeHtml(f.version)}</span>` : ""}
           <span class="hint">uploaded ${escapeHtml(when(f.uploaded_at))}</span>
           ${f.state !== "current" ? `<span class="badge ${fcls}">${flabel}</span>` : ""}
@@ -88,10 +94,10 @@
           <div class="release-head">
             <strong>${escapeHtml(g.name)}</strong>
             ${g.state === "current" ? '<span class="badge badge-ok">up to date</span>' : `<span class="badge ${cls}">${label}</span>`}
-            ${g.known ? "" : '<span class="hint">not installed here</span>'}
+            ${lib ? '<span class="hint">library</span>' : g.known ? "" : '<span class="hint">not installed here</span>'}
             <span class="release-actions">
-              ${g.state === "current" ? "" : `<button type="button" data-install="${escapeHtml(g.name)}"
-                ${blocked ? `disabled title="${escapeHtml(blocked)}"` : ""}>${g.known ? "Install update" : "Add service"}</button>`}
+              ${g.state === "current" ? "" : `<button type="button" data-install="${escapeHtml(g.key || g.name)}" data-label="${escapeHtml(g.name)}"
+                ${blocked ? `disabled title="${escapeHtml(blocked)}"` : ""}>${lib ? (g.state === "new" ? "Download" : "Install update") : g.known ? "Install update" : "Add service"}</button>`}
             </span>
           </div>
           <ul class="script-files">${files}</ul>${warn}
@@ -110,9 +116,9 @@
       .catch((e) => { el("scripts-status").textContent = e.message; });
   }
 
-  function install(names) {
-    const what = names.length === 1 ? names[0] : `${names.length} services`;
-    if (!confirm(`Install the server's scripts for ${what}?\n\nThe current files are backed up first, and a ` +
+  function install(names, labels) {
+    const what = names.length === 1 ? (labels && labels[0]) || names[0] : `${names.length} items`;
+    if (!confirm(`Install the server's files for ${what}?\n\nThe current files are backed up first, and a ` +
                  "script vinetrimmer can't start with is taken back.")) return;
     document.querySelectorAll("[data-install], #btn-scripts-install-all").forEach((b) => (b.disabled = true));
     result(`Installing ${what}…`, "");
@@ -208,12 +214,12 @@
     });
     el("btn-scripts-check").addEventListener("click", () => load(true));
     el("btn-scripts-install-all").addEventListener("click", () => {
-      const names = [...document.querySelectorAll("[data-install]")].map((b) => b.dataset.install);
-      if (names.length) install(names);
+      const buttons = [...document.querySelectorAll("[data-install]")];
+      if (buttons.length) install(buttons.map((b) => b.dataset.install), buttons.map((b) => b.dataset.label));
     });
     el("scripts-list").addEventListener("click", (e) => {
       const btn = e.target.closest("[data-install]");
-      if (btn) install([btn.dataset.install]);
+      if (btn) install([btn.dataset.install], [btn.dataset.label]);
     });
     el("scripts-outgoing-list").addEventListener("change", updateSendButton);
     el("btn-scripts-send").addEventListener("click", send);

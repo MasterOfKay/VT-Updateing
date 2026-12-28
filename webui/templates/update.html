@@ -67,8 +67,9 @@
       </div>
       <p id="scripts-settings-msg" class="message"></p>
     </form>
-    <p class="hint">Service scripts don't come with program updates. They come from your own script server
-      (<code>script-server/</code> in this project). Only files that differ from the ones here are downloaded.
+    <p class="hint">Service scripts, and the libraries they use, don't come with program updates. They come from your own
+      script server (<code>script-server/</code> in this project). A missing file shows as "missing", a newer one as
+      "update"; only files that differ from the ones here are downloaded.
       Before a script is replaced, the old one is backed up (Services tab: "Restore the earlier files"), and a
       script vinetrimmer can't start with is taken back. If the server can't be reached, nothing changes.</p>
     {% if not can_upload %}

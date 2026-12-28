@@ -1,7 +1,7 @@
 # Running in Docker
 
 Runs the web UI (and its downloads) on any system with Docker: Windows, Linux, or macOS
-(Apple Silicon runs it emulated, so processing is slower). All tools are in the image.
+(ARM computers run it emulated, so processing is slower). All tools are in the image.
 
 ## What you need
 
@@ -91,6 +91,10 @@ add this to the service in `docker-compose.yml` and run `docker compose up -d`:
 
 Uploaded files are kept in `docker-data/services` and `docker-data/config/services`.
 
+Scripts and libraries that come from your script server (Update tab, *Service scripts*)
+are installed there too. Libraries (`vinetrimmer/utils/<Name>/`, `vinetrimmer/vendor/<Name>/`)
+are kept in `docker-data/libs/` and put back over the image's files at every start.
+
 ## Network and the API
 
 - Both ports are published on **this computer only**. The web UI has no login and manages
@@ -118,9 +122,9 @@ docker compose exec vt python -m vinetrimmer.vinetrimmer dl --help    # command 
 ## Limits
 
 - x86_64 Linux image only.
-- YouTube's PO token provider is built into the image (Node and its packages); no `npm ci`
-  needed here.
+- The PO token provider (for services that need one) is built into the image (Node and its
+  packages); no `npm ci` needed here.
 - No `ccextractor` (closed captions embedded in the video are skipped) and none of the
   Windows-only subtitle tools.
-- The tool versions are pinned in the `Dockerfile`. When YouTube downloads stop working,
-  update the `yt-dlp` link and checksum there and rebuild.
+- The tool versions are pinned in the `Dockerfile`. When downloads that use `yt-dlp` stop
+  working, update the `yt-dlp` link and checksum there and rebuild.

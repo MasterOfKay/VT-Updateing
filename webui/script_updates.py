@@ -11,6 +11,11 @@ GitHub, so they come from a VT script server (script-server/ in this project) in
   the old files are backed up, the new ones are checked in a separate process and taken
   back if vinetrimmer can't start with them, and in Docker they're marked so the start
   script doesn't put the mounted folder's version back over them.
+- Libraries work the same way: whole folders below vinetrimmer/utils/ and vinetrimmer/vendor/
+  (code a service imports, e.g. vinetrimmer/utils/<Name>/...). They need no code of their own:
+  whatever the server lists there shows up as "missing" (not here yet) or "update", and
+  installing puts the files in place. Libraries are installed before the services, so a service
+  that imports one finds it.
 - If the server can't be reached, nothing changes: the scripts here keep working.
 - With the admin token (optional, on the computer you edit scripts on) changed local
   scripts can be sent to the server from here.
@@ -24,6 +29,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from pathlib import Path
 
 from . import paths, service_manager, services_info
 
@@ -35,6 +41,14 @@ CONFIGS = "vinetrimmer/config/services/"
 # A script that takes over from an older service with the same aliases (installing both
 # would clash): the old one is backed up and removed when the new one is added.
 REPLACES = {"plutotv": "PLUTO"}
+# Library folders: the server may offer these paths, at any depth, but a folder that is part of
+# the program itself (it comes with the releases) is never replaced from a script server.
+LIB_ROOTS = ("vinetrimmer/utils/", "vinetrimmer/vendor/")
+PROTECTED_LIBS = {"downloaders", "widevine", "h2", "hpack", "hyper", "hyperframe", "pymp4", "__pycache__"}
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+# In Docker the image's files are lost with the container, so libraries are also kept in the data
+# volume; the start script puts them back (docker/entrypoint.sh).
+LIBS_STORE = Path(os.environ.get("VT_LIBS_DIR") or "/data/libs")
 CACHE_SECONDS = 3600  # automatic checks (the nav dot); "Check" forces one
 
 _lock = threading.Lock()
@@ -160,8 +174,22 @@ def _manifest(token=None):
 
 # ---------------------------------------------------------------- files here
 
+def _library_of(path):
+    """(root, folder) of a library file's path, e.g. ("vinetrimmer/utils/", "BamSDK"), or None."""
+    for root in LIB_ROOTS:
+        if path.startswith(root):
+            parts = path[len(root):].split("/")
+            if len(parts) >= 2 and all(p and p not in (".", "..") and not p.startswith(".") and "\\" not in p
+                                        for p in parts):
+                return root, parts[0]
+    return None
+
+
 def local_path(path):
     """A server path as the file in this install, or None for anything else."""
+    lib = _library_of(path)
+    if lib:
+        return None if lib[1].lower() in PROTECTED_LIBS else PROJECT_ROOT / path
     for prefix, folder in ((SERVICES, service_manager.SERVICES_DIR), (CONFIGS, service_manager.CONFIG_DIR)):
         if path.startswith(prefix):
             name = path[len(prefix):]
@@ -192,6 +220,16 @@ HELPER_RE = re.compile(r"^_([A-Za-z0-9]+)_[A-Za-z0-9_.\-]+\.py$")
 def _is_helper(path):
     """services/_<service>_<what>.py: code a service imports, not a service itself."""
     return path.startswith(SERVICES) and bool(HELPER_RE.match(path.rsplit("/", 1)[-1]))
+
+
+def _group(path):
+    """(key, display name, kind) of what a file belongs to: a service (key = its lower-case
+    name), or a library folder (key "lib:<root><Folder>")."""
+    lib = _library_of(path)
+    if lib:
+        return f"lib:{lib[0]}{lib[1]}".lower(), f"{lib[0].split('/')[1]}/{lib[1]}", "library"
+    stem = _stem(path)
+    return stem, stem, "service"
 
 
 def _stem(path):
@@ -274,8 +312,9 @@ def check(force=False):
             state = "changed_here"
         else:
             state = "update"
-        stem = _stem(path)
-        group = groups.setdefault(stem, {"name": names.get(stem, stem), "known": stem in names, "files": []})
+        stem, display, kind = _group(path)
+        group = groups.setdefault(stem, {"key": stem, "kind": kind, "name": names.get(stem, display),
+                                         "known": kind == "library" or stem in names, "files": []})
         group["files"].append({"path": path, "state": state, "version": entry.get("version"),
                                "uploaded_at": entry.get("uploaded_at"), "note": entry.get("note") or "",
                                "size": entry.get("size")})
@@ -311,15 +350,20 @@ def install(names):
     groups = {}
     for path, entry in files.items():
         target = local_path(path)
-        if target is None or _stem(path) not in wanted:
+        key = _group(path)[0]
+        if target is None or key not in wanted:
             continue
         if _sha(target) == entry["sha256"]:
             continue
-        groups.setdefault(_stem(path), []).append((path, entry))
+        groups.setdefault(key, []).append((path, entry))
     results = []
-    for stem, entries in sorted(groups.items()):
-        name = known.get(stem, stem)
+    # libraries first: a service that imports one only loads once it is there
+    for stem, entries in sorted(groups.items(), key=lambda kv: (not kv[0].startswith("lib:"), kv[0])):
+        name = known.get(stem, _group(entries[0][0])[1])
         try:
+            if stem.startswith("lib:"):
+                results.append(_install_library(name, entries, installed))
+                continue
             payload, helpers = [], []
             for path, entry in entries:
                 content = _call("GET", f"/api/blob/{entry['sha256']}", timeout=60)
@@ -350,6 +394,52 @@ def install(names):
     if not results:
         raise ValueError("Everything chosen is already up to date.")
     return results
+
+
+def _install_library(name, entries, installed):
+    """Download a library's changed files and put them in place; all of them or none. The files
+    that were there are kept in lib_backups/ in the web UI's data folder."""
+    stage = []
+    for path, entry in entries:
+        content = _call("GET", f"/api/blob/{entry['sha256']}", timeout=60)
+        if hashlib.sha256(content).hexdigest() != entry["sha256"]:
+            raise ValueError(f"{path} arrived damaged. Nothing was changed.")
+        if path.endswith(".py"):
+            _check_helper(path, content)
+        stage.append((path, content))
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    backups = paths.data_file("lib_backups")
+    done = []  # (target, what was there)
+    try:
+        for path, content in stage:
+            targets = [local_path(path)]
+            if paths.in_docker():
+                targets.append(LIBS_STORE / path)
+            for target in targets:
+                before = target.read_bytes() if target.is_file() else None
+                if before is not None and before != content and target == targets[0]:
+                    keep = backups / stamp / path
+                    keep.parent.mkdir(parents=True, exist_ok=True)
+                    keep.write_bytes(before)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                tmp = target.with_name(target.name + ".update-tmp")
+                tmp.write_bytes(content)
+                os.replace(tmp, target)
+                done.append((target, before))
+    except OSError as e:
+        for target, before in reversed(done):
+            if before is None:
+                target.unlink(missing_ok=True)
+            else:
+                target.write_bytes(before)
+        raise ValueError(f"{name} couldn't be written ({e}). Nothing was changed.")
+    import importlib
+    importlib.invalidate_caches()
+    for path, entry in entries:
+        installed[path] = entry["sha256"]
+    _write(INSTALLED_FILE, installed)
+    return {"service": name, "ok": True, "saved": [p.split("vinetrimmer/", 1)[-1] for p, _ in stage],
+            "warning": ""}
 
 
 # ---------------------------------------------------------------- sending (admin token)

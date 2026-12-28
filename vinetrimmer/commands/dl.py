@@ -37,6 +37,7 @@ from rich.text import Text
 from functools import partial
 
 from vinetrimmer.utils.richconsole import console
+
 from vinetrimmer import services
 from vinetrimmer.config import Config, config, credentials, directories, filenames
 from vinetrimmer.objects import AudioTrack, Credential, TextTrack, Title, Titles, VideoTrack, Track
@@ -57,6 +58,50 @@ from pyplayready.system.bcert import CertificateChain, Certificate
 from vinetrimmer.vendor.pymp4.parser import Box
 import tempfile
 from xml.sax.saxutils import escape
+
+
+def _exit_after_failure():
+    """Leave right now, with exit code 1, and stop the downloaders this run started.
+
+    sys.exit() isn't enough after a failed track: the other tracks' worker threads are still
+    running (aria2c / N_m3u8DL-RE), and Python waits for them, so a failed job kept downloading
+    for as long as the biggest track took."""
+    me = os.getpid()
+    try:
+        if os.name == "nt":
+            subprocess.run(
+                ["powershell", "-NoProfile", "-Command",
+                 f"Get-CimInstance Win32_Process -Filter 'ParentProcessId={me}' | "
+                 "ForEach-Object { taskkill /F /T /PID $_.ProcessId | Out-Null }"],
+                capture_output=True, timeout=20)
+        else:
+            parent_of = {}
+            for entry in os.listdir("/proc"):
+                if entry.isdigit():
+                    try:
+                        with open(f"/proc/{entry}/stat") as fh:
+                            # "pid (name) state ppid ...": the name can hold spaces and brackets
+                            parent_of[int(entry)] = int(fh.read().rsplit(")", 1)[1].split()[1])
+                    except (OSError, ValueError, IndexError):
+                        pass
+            doomed, frontier = [], {me}
+            while frontier:
+                frontier = {pid for pid, ppid in parent_of.items() if ppid in frontier and pid not in doomed}
+                doomed.extend(frontier)
+            for pid in doomed:
+                try:
+                    os.kill(pid, 9)
+                except OSError:
+                    pass
+    except Exception:  # nothing here may keep the run from ending
+        pass
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.flush()
+        except Exception:
+            pass
+    os._exit(1)
+
 
 # Prefix of the progress snapshot lines printed for the web UI - must match
 # PROGRESS_MARKER in webui/queue_manager.py.
@@ -1642,7 +1687,7 @@ def result(ctx, service, quality, range_, wanted, alang, slang, audio_only, subs
                 for track in title.tracks:
                     track.delete()
                 # Nonzero, so callers (the web UI's queue, scripts) see the failure.
-                sys.exit(1)
+                _exit_after_failure()
             else:
                 console.print("\n")
                 log.info("=" * 80)
@@ -1692,7 +1737,7 @@ def result(ctx, service, quality, range_, wanted, alang, slang, audio_only, subs
                 log.error("=" * 80)
                 for track in title.tracks:
                     track.delete()
-                sys.exit(1)
+                _exit_after_failure()
             log.info("=" * 80)
             log.info(f"✓ ALL COMPLETE: {len(track_list)} tracks downloaded successfully")
             log.info("=" * 80)

@@ -1,10 +1,21 @@
 # Changelog
 
+## V1.0.9
+- **Libraries come from the script server.** Code that services import (folders below `vinetrimmer/utils/` and `vinetrimmer/vendor/`) is no longer part of this repository. The script server stores and serves such folders like any other file, with no code of its own per library: upload the folder as a zip, and every install lists its files on the Update tab, *Service scripts*, as **missing** (with a *Download* button) or **update**. Libraries are installed before the scripts that use them, a damaged or invalid file changes nothing, and replaced files are kept in the web UI's `lib_backups` folder. Docker keeps downloaded libraries in `docker-data/libs` and puts them back at every start. Folders that belong to the program itself are never replaced from a server
+- The README, the quick start, the API documentation and the config template no longer name services. The template holds no logins, keys or vault addresses
+- Download page: an **Abort download** button stops a running job
+- Availability check: Hybrid+ is checked with one request instead of two, and falls back to the separate checks if that one lists nothing
+- Discover: *Choose what to check* only fills in the link or ID, so you pick what to check before it starts. A "Free with ads" pill shows on free titles
+- A download that fails on one track now ends at once with exit code 1 and stops the other downloaders it started, instead of running on until they finish
+- Update tab: when installing is blocked (a download is running) the page says why in plain text, not only in a tooltip
+- Key vaults over MySQL time out instead of waiting forever on a connection that went away
+- The Docker image installs a current `mkvmerge` from the MKVToolNix repository
+
 ## V1.0.7.8
 - `install.bat` works when Windows can't find the `poetry` command (e.g. Python from the install manager), and stops with a clear message when something fails. `run_webui.bat` and `help.bat` work then too
-- HDR video tracks whose manifest marks HDR in an `EssentialProperty` (HBO Max does this) are no longer shown as SDR
+- HDR video tracks whose manifest marks HDR in an `EssentialProperty` (some services do this) are no longer shown as SDR
 - New `install.sh` for Linux: installs the Python packages (Poetry in its own folder, so no "externally-managed-environment" error), downloads the media tools into `linux-binaries` (x86_64), and says which system packages (ffmpeg, mkvtoolnix, aria2, MediaInfo) are still missing
-- Update tab: new "Service scripts" tab. Service scripts now update from your own script server (new `script-server/`, a small Docker container) instead of being copied by hand. Only scripts that differ are downloaded; the old one is backed up and a script vinetrimmer can't start with is taken back. With the server's admin token, scripts changed on one computer can be sent to the server from there, and every other machine gets them. The Update tab's dot also shows for script updates. Helper files a service imports (named `_<service>_<what>.py`, e.g. `_youtube_extra.py`) go through the server too and are listed under their service
+- Update tab: new "Service scripts" tab. Service scripts now update from your own script server (new `script-server/`, a small Docker container) instead of being copied by hand. Only scripts that differ are downloaded; the old one is backed up and a script vinetrimmer can't start with is taken back. With the server's admin token, scripts changed on one computer can be sent to the server from there, and every other machine gets them. The Update tab's dot also shows for script updates. Helper files a service imports (named `_<service>_<what>.py`, e.g. `_servicename_extra.py`) go through the server too and are listed under their service
 
 ## V1.0.7.7
 - The `scripts` folder is no longer needed to install. subby (subtitles) and pyplayready (PlayReady) now install by themselves with `poetry install` / `install.bat`, so a fresh download from GitHub works. Run `poetry install` after updating
@@ -23,16 +34,16 @@
 - Queue: "Clear Finished" now only removes downloads that are done. The new "Clear Failed & Cancelled" removes the failed and cancelled ones
 - Queue: movies no longer get a "Pin" button
 - Queue: "Edit" on a waiting, failed or cancelled download. Change the VPN (or own connection), codec, range, quality, episodes and audio/subtitle languages, with the new command shown before saving. A failed one's Retry then uses the new settings
-- Settings → Key vaults: "Add keys" saves keys you got elsewhere (KID:KEY, one per line, e.g. for Netflix 4K) into a saved vault for a service, with the title ID. Downloads then find them there. A KID that already has a different key is left alone
+- Settings → Key vaults: "Add keys" saves keys you got elsewhere (KID:KEY, one per line) into a saved vault for a service, with the title ID. Downloads then find them there. A KID that already has a different key is left alone
 
 ## V1.0.7.3
-- Downloads that got no tracks at all (e.g. Netflix "Blacklisted IP Address" through the VPN) now end as "failed" instead of "done". A show where only some episodes are skipped still ends as "done"
+- Downloads that got no tracks at all (e.g. a "Blacklisted IP Address" answer through the VPN) now end as "failed" instead of "done". A show where only some episodes are skipped still ends as "done"
 - VPN: when the service blocks the VPN/proxy server, the download is tried again right away with another server of the same country (up to 3 servers, with or without auto retry). Needs the updated `vinetrimmer/services/BaseService.py` (NordVPN and SurfShark)
 
 ## V1.0.7.2
 
-- Netflix 4K: the availability check, its PlayReady choice and the External API always add `-drm playready`. The Netflix script now uses Widevine by default, so before, a 4K download quietly stayed on Widevine
-- Download page: the check's choices change the command right away. "H.265" sets `-v h265`, "H.264 only" sets `-v h264`, and Netflix's max quality sets `-drm`. A check result without the codec or range in the command (AV1 left over from Netflix, say) switches to what the title has
+- 4K: the availability check, its PlayReady choice and the External API always add `-drm playready` where 4K needs it. A service script that now uses Widevine by default would otherwise have kept a 4K download on Widevine
+- Download page: the check's choices change the command right away. "H.265" sets `-v h265`, "H.264 only" sets `-v h264`, and a service's max quality can set `-drm`. A check result without the codec or range in the command (an AV1 left over from an earlier check, say) switches to what the title has
 - `-v h264` and `-r sdr` can be chosen as such. Before, picking them left the field empty, so a different default in `vinetrimmer.yml` (such as `vcodec: av1`) still won
 - Availability check (experimental): all options, the service's own too, are on one "Download settings" panel with tabs. Each tab shows how many of its options are set, and on/off options are switches
 - Availability check: when it fails, "Show error log" shows the whole output and "Download log" saves it as a text file to send to someone who helps you
@@ -54,7 +65,7 @@
 
 - Credentials tab: saved logins and cookie files can be removed
 - Console: the log stream asks proxies (Nginx, Cloudflare) not to hold it back, and a quiet job no longer loses its connection
-- Progress bars work for Tubi and other services whose files N_m3u8DL-RE hands to aria2c
+- Progress bars work for services whose files N_m3u8DL-RE hands to aria2c
 - Linux and Docker: progress of single-file downloads moves while they run, not only at the end
 - Hybrid+ downloads the Dolby Vision track again: with codec AV1 (the only choice in the web UI) it was filtered out and only HDR10+ was downloaded
 - `BaseService.py`, the part all services share, is now on GitHub and comes with updates; your own service scripts still aren't touched
@@ -85,9 +96,9 @@
 
 ## 1.0.4
 
-- YouTube update: current yt-dlp (needed for AV1 and dubbed audio tracks); run `poetry install` after updating. Python 3.11 or newer is now required
-- YouTube tracks are downloaded by yt-dlp itself, which is much faster
-- Fixed the YouTube auto-crop from 1.0.3, which never detected the black bars
+- yt-dlp update (needed for AV1 and dubbed audio tracks); run `poetry install` after updating. Python 3.11 or newer is now required
+- Tracks of services that use yt-dlp are downloaded by yt-dlp itself, which is much faster
+- Fixed the auto-crop from 1.0.3, which never detected the black bars
 - A failed download no longer ends in a "file not found" error 
 - New Discover tab (JustWatch): see what's new or popular on your services, search, and send a movie, season or episode to the Download page or straight to the queue
 - External API with its own port and key: a script or Discord bot asks for a service, title and quality, gets what's available (SDR as fallback for missing HDR), confirms it, and follows the download progress (see API.md; example client and Discord bot in examples/)
@@ -97,7 +108,7 @@
 
 ## 1.0.3
 
-- YouTube cropping added
+- Cropping added
 - Que pictures are now bigger
 - Que doesn't jitter anymore
 - Que pinned option expended

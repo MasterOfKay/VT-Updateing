@@ -35,8 +35,8 @@ DELETE /api/v1/requests/<id>         (no)
 
 ```json
 {
-  "service": "Netflix",
-  "link": "80057281",
+  "service": "ServiceName",
+  "link": "<link or id>",
   "codec": "av1",
   "range": "hybridplus",
   "quality": "4k",
@@ -48,17 +48,17 @@ DELETE /api/v1/requests/<id>         (no)
 
 | Field | Meaning |
 |---|---|
-| `service` | Name or alias (`Netflix` / `nf`, `Amazon` / `amzn`, ...). `GET /api/v1/services` lists them. |
-| `link` | Link or ID (`title` and `id` work too). Netflix: the number from the link. Amazon: ASIN or `amzn1.dv.gti.…`. Full Netflix / Amazon links are cut down to the ID. Other services: the link. |
+| `service` | Name or alias of an installed service. `GET /api/v1/services` lists them. |
+| `link` | Link or ID (`title` and `id` work too). A service whose links carry a plain ID gets just the ID; for the others, send the link. |
 | `codec` | `h265`, `h264`, `av1`, `vp9`. Left out: H.265 like the Download page (4K and HDR are only there or in AV1), and H.264 if a title has no H.265. With `hybridplus`: `av1`. |
-| `range` | `sdr` (default), `hdr10`, `hlg`, `dv`, `dvhdr`, `hybrid`, `hybridplus` (Netflix + AV1) |
+| `range` | `sdr` (default), `hdr10`, `hlg`, `dv`, `dvhdr`, `hybrid`, `hybridplus` (AV1) |
 | `quality` | `best` (default), `4k`, `1440`, `1080`, `720`, ... |
 | `wanted` | Shows: `S02`, `S02E05`, `S01-S03`. Without it, confirming downloads **every** episode. `season` / `episode` numbers work too. |
 | `audio_lang`, `sub_lang` | e.g. `"de,en"` or `["de", "en"]` |
 | `fallback` | What to try if the wanted range isn't there. Default `["sdr"]`. `[]`: nothing else. `["hdr10", "sdr"]`: this order. `[{"codec": "h265", "range": "sdr"}]`: another codec. |
 | `vpn` | `true` / `"on"`: check and download through the VPN. `false` / `"off"` or left out: the computer's own connection. |
 | `location` | Two-letter country for the VPN, e.g. `"id"` or `"us"`. `"vpn": "id"` is short for both fields; `location` alone also switches the VPN on. |
-| `check_keys` | Netflix 4K: also look whether the keys are in your key vaults (`"keys"` in the answer: `cached` / `missing`). |
+| `check_keys` | Also look whether the keys are in your key vaults (`"keys"` in the answer: `cached` / `missing`). |
 | `wait` | Seconds (up to 600) to hold the answer until the check is done, instead of polling. |
 
 ### Through the VPN
@@ -92,11 +92,9 @@ The codec is the one you ask for. `options` always lists everything the checks f
 the message names the other possibilities of that codec (for example 1080p HDR next to a
 4K SDR offer), so your bot can offer those instead.
 
-On services other than Netflix, a 4K request also asks for the 4K manifest (Amazon only
-sends it then), and a confirmed 4K download is queued with `-q`.
-
-On Netflix, 1080p and below is downloaded with Widevine (always gets its keys). 4K needs
-PlayReady, which only works if the keys are already in your key vaults.
+Some services only send their 4K manifest when 4K is asked for, so a 4K request asks for it, and a
+confirmed 4K download is queued with `-q`. Where 4K needs a different DRM system than the lower
+qualities, the check uses it too; whether the keys are available then depends on your key vaults.
 
 ## The answer
 
@@ -141,14 +139,14 @@ started in the web UI).
 ```json
 {
   "queue": "running",
-  "text": "Show name (2024) [Netflix] S01E03 (episode 3 of 8) - 42% · 1/4 tracks · about 3m 10s left",
+  "text": "Show name (2024) [ServiceName] S01E03 (episode 3 of 8) - 42% · 1/4 tracks · about 3m 10s left",
   "active": [ {
-    "job_id": "…", "request_id": "…", "service": "Netflix", "title": "Show name", "year": 2024,
+    "job_id": "…", "request_id": "…", "service": "ServiceName", "title": "Show name", "year": 2024,
     "poster": "https://…", "episode": "S01E03", "episodes": { "current": 3, "total": 8 },
     "percent": 42.0, "eta_seconds": 190, "elapsed_seconds": 140, "tracks_done": 1, "tracks_total": 4,
     "tracks": [ { "type": "Video", "name": "…", "percent": 42.0, "state": "downloading", "eta_seconds": 190 } ]
   } ],
-  "queued":   [ { "job_id": "…", "service": "Amazon", "title": "…" } ],
+  "queued":   [ { "job_id": "…", "service": "ServiceName", "title": "…" } ],
   "finished": [ { "job_id": "…", "title": "…", "status": "done", "finished_at": 1764000000 } ]
 }
 ```
@@ -176,26 +174,15 @@ Confirmed downloads are part of the saved queue.
 
 ## Examples
 
-[`examples/vt_api_client.py`](examples/vt_api_client.py) needs only Python:
+[`vt_api_client.py`](vt_api_client.py) needs only Python:
 
 ```bash
 export VT_API_KEY=vt_...          # Windows: set VT_API_KEY=vt_...
-python examples/vt_api_client.py Netflix 80057281 --codec av1 --range hybridplus --quality 4k --wanted S01E01
-python examples/vt_api_client.py Netflix 80057281 --wanted S01 --vpn id
-python examples/vt_api_client.py --progress --interval 5
+python vt_api_client.py ServiceName "<link or id>" --codec av1 --range hybridplus --quality 4k --wanted S01E01
+python vt_api_client.py ServiceName "<link or id>" --wanted S01 --vpn id
+python vt_api_client.py --progress --interval 5
 ```
 
-### Discord bot
-
-[`examples/discord_bot.py`](examples/discord_bot.py) does both channels: `/download` in a
-request channel (it checks, then asks with *Download* / *No* buttons and a list of other
-qualities) and one live-updating message in a progress channel.
-
-```bash
-pip install -U discord.py
-export DISCORD_TOKEN=...  VT_API_KEY=vt_...
-export VT_REQUEST_CHANNEL=123...  VT_PROGRESS_CHANNEL=456...  VT_ALLOWED_ROLE=Downloader
-python examples/discord_bot.py
-```
-
-Set `VT_ALLOWED_ROLE`: whoever can use the command can make your accounts download.
+The client is a good starting point for a chat bot: ask, show `message`, and confirm or decline
+with the buttons of your bot's framework. Whoever can use the command can make your accounts
+download, so restrict it to people you trust.
