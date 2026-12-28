@@ -72,4 +72,4 @@ RELEASING.md
 /vinetrimmer/utils/pyhulu/
 /vinetrimmer/vendor/pyhulu/
 # One folder per service for its cookie files: the folders are made when needed
-/vinetrimmer/cookies/*/.gitkeep
+/vinetrimmer/cookies/**/.gitkeep

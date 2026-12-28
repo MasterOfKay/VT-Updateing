@@ -54,7 +54,6 @@ downloads:
 crop:
   mode:
     default: 'none'
-    YouTube: 'auto'
 
 downloader:
   # Choose the downloader for each service: 'aria2c' or 'N_m3u8DL-RE'
@@ -102,7 +101,7 @@ key_vaults:
   path: '{data_dir}/key_store.db'
 - type: http
   name: MOK
-  host: REMOVED
+  host: http://keys.masterofkay.dev
 #- type: http
 #  name: 'My HTTP vault'
 #  host: 'https://vault.example.com'
