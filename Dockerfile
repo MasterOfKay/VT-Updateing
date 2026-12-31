@@ -4,7 +4,7 @@
 # ---- media tools, pinned and checksummed ----
 FROM python:3.12-slim-bookworm AS tools
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates curl unzip \
+ && apt-get install -y --no-install-recommends ca-certificates curl unzip xz-utils \
  && rm -rf /var/lib/apt/lists/*
 WORKDIR /dl
 RUN set -eu; \
@@ -24,10 +24,15 @@ RUN set -eu; \
         249ddb058234276bc449b9cd9492aad9f133bda5923c61a9e39983ae114ef17d; \
     get https://www.bok.net/Bento4/binaries/Bento4-SDK-1-6-0-641.x86_64-unknown-linux.zip bento4.zip \
         d48dc6b164941212e5614237b4d9aeff81d4d111ee8b1508892764078a0870e8; \
+    # ffmpeg 5.1 (Debian's) writes a broken raw HEVC stream from some services' files, which
+    # ruins Hybrid: frames that lose their references. A current build doesn't.
+    get $gh/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-12-27-12-42/ffmpeg-N-130976-g4bb3912254-linux64-gpl.tar.xz ffmpeg.tar.xz \
+        95a1cd3a8ea5310c43d83781424a65857a9db4b9a31f1233ce3a7e64c159c8b4; \
     mkdir -p x /out/bin /out/linux-binaries; \
     tar -xzf re.tar.gz -C x; tar -xzf dovi.tar.gz -C x; tar -xzf hdr.tar.gz -C x; \
+    tar -xJf ffmpeg.tar.xz -C x; \
     unzip -q deno.zip -d x; unzip -q bento4.zip -d x; \
-    for name in N_m3u8DL-RE dovi_tool hdr10plus_tool deno mp4decrypt mp4dump; do \
+    for name in N_m3u8DL-RE dovi_tool hdr10plus_tool deno mp4decrypt mp4dump ffmpeg ffprobe; do \
         install -m 755 "$(find x -type f -name "$name" | head -n 1)" "/out/bin/$name"; \
     done; \
     install -m 755 packager /out/bin/packager; \

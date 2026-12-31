@@ -1,6 +1,8 @@
 # Changelog
 
 ## V1.0.9
+- **Retry of a range no longer skips episodes.** When a run got no tracks for an episode and went on to the next one, the automatic retry started at the last episode it reached, so `-w S02E02-S02E03` became `-w S02E03-S02E03` and S02E02 was never downloaded. A retry now starts at the first episode that came back without tracks
+- Phone: long track names in the progress panel (the size is at the end) wrap onto two lines instead of ending in "..."
 - **Libraries come from the script server.** Code that services import (folders below `vinetrimmer/utils/` and `vinetrimmer/vendor/`) is no longer part of this repository. The script server stores and serves such folders like any other file, with no code of its own per library: upload the folder as a zip, and every install lists its files on the Update tab, *Service scripts*, as **missing** (with a *Download* button) or **update**. Libraries are installed before the scripts that use them, a damaged or invalid file changes nothing, and replaced files are kept in the web UI's `lib_backups` folder. Docker keeps downloaded libraries in `docker-data/libs` and puts them back at every start. Folders that belong to the program itself are never replaced from a server
 - The README, the quick start, the API documentation and the config template no longer name services. The template holds no logins, keys or vault addresses
 - Download page: an **Abort download** button stops a running job
@@ -10,6 +12,7 @@
 - Update tab: when installing is blocked (a download is running) the page says why in plain text, not only in a tooltip
 - Key vaults over MySQL time out instead of waiting forever on a connection that went away
 - The Docker image installs a current `mkvmerge` from the MKVToolNix repository
+- Docker: the image now carries a current `ffmpeg` and `ffprobe` (pinned, checksummed) instead of Debian's 5.1. 5.1 wrote a broken raw HEVC stream for some services' files, so Hybrid downloads came out full of artefacts (frames without their references). Needs one `docker compose up -d --build`; episodes downloaded with Hybrid before need downloading again
 
 ## V1.0.7.8
 - `install.bat` works when Windows can't find the `poetry` command (e.g. Python from the install manager), and stops with a clear message when something fails. `run_webui.bat` and `help.bat` work then too

@@ -100,6 +100,7 @@ class Job:
     _saw_failure: bool = field(default=False, repr=False, compare=False)  # see retry.reports_failure
     _titles: int = field(default=0, repr=False, compare=False)  # "Getting tracks for" lines
     _no_tracks: int = field(default=0, repr=False, compare=False)  # retry.NO_TRACKS lines
+    _first_no_tracks: Optional[tuple] = field(default=None, repr=False, compare=False)
     _proxy_blocked: bool = field(default=False, repr=False, compare=False)
     _proxy_server: Optional[str] = field(default=None, repr=False, compare=False)
 
@@ -513,6 +514,8 @@ class JobQueue:
             front = front or job.status in ("interrupted", "stopped")
 
         failed = job.current_episode
+        if job._first_no_tracks is not None and (failed is None or job._first_no_tracks < failed):
+            failed = job._first_no_tracks
         if avoid_proxies is not None:
             streak = job.auto_streak  # the server's fault, not the download's
         elif auto:
@@ -863,6 +866,8 @@ class JobQueue:
             job._saw_failure = True
         if retry.NO_TRACKS in line:
             job._no_tracks += 1
+            if job._first_no_tracks is None and job.current_episode is not None:
+                job._first_no_tracks = job.current_episode
         if retry.reports_proxy_block(line):
             job._proxy_blocked = True
         server = retry.proxy_server(line)

@@ -318,6 +318,9 @@ pre {
   .progress-row { flex-wrap: wrap; }
   .progress-bar { flex-basis: 100%; }
   .progress-time { width: auto; }
+  /* Long track names (the size is at the end) wrap onto two lines instead of ending in "..." */
+  .progress-name { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+    overflow-wrap: anywhere; }
 }
 
 /* ---------- Console ---------- */
